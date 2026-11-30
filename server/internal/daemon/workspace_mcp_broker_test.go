@@ -175,7 +175,7 @@ func TestWorkspaceMCPHermesConfigUsesBrokerInsteadOfMachineServer(t *testing.T) 
 	if err := os.WriteFile(path, []byte("mcp_servers:\n  issues: {command: machine-command}\n  other: {command: keep}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := execenv.ConfigureHermesWorkspaceMCP(home, mounts); err != nil {
+	if err := execenv.ConfigureHermesWorkspaceMCP(home, mounts, false); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)

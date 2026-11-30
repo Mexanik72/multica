@@ -460,6 +460,11 @@ func (d *Daemon) readTaskWakeupMessagesForConnection(conn *websocket.Conn, taskW
 				continue
 			}
 			d.wsRPC.deliver(resp)
+		case protocol.WorkspaceMCPRelayRequestEvent:
+			var req protocol.WorkspaceMCPRelayRequest
+			if json.Unmarshal(msg.Payload, &req) == nil {
+				d.dispatchWorkspaceMCPRelay(req)
+			}
 		}
 	}
 }

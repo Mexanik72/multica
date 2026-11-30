@@ -1051,10 +1051,9 @@ func writeFileAtomic(dst string, data []byte, perm os.FileMode) error {
 	return nil
 }
 
-// ConfigureHermesWorkspaceMCP installs the task's restricted broker endpoints
-// in its derived home. Gateway-backed ACP keeps client-supplied MCP specs on
-// the session, so rotating brokers belong in the gateway's task config.
-func ConfigureHermesWorkspaceMCP(home string, mounts json.RawMessage) error {
+// ConfigureHermesWorkspaceMCP replaces native entries covered by a task policy.
+// When ACP carries the broker endpoints, remove the shadowed native entries.
+func ConfigureHermesWorkspaceMCP(home string, mounts json.RawMessage, overACP bool) error {
 	if home == "" {
 		return errors.New("restricted MCP assignments require a task-local Hermes home")
 	}
@@ -1091,6 +1090,10 @@ func ConfigureHermesWorkspaceMCP(home string, mounts json.RawMessage) error {
 		config.Servers = make(map[string]any, len(brokers.Servers))
 	}
 	for name, broker := range brokers.Servers {
+		if overACP {
+			delete(config.Servers, name)
+			continue
+		}
 		config.Servers[name] = map[string]any{
 			"url": broker.URL, "headers": broker.Headers,
 			"skip_preflight": true,

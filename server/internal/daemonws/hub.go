@@ -339,6 +339,9 @@ type Hub struct {
 
 	kindMu       sync.RWMutex
 	kindRecorder MessageKindRecorder
+
+	workspaceMCPMu     sync.Mutex
+	workspaceMCPWaiter map[string]workspaceMCPWaiter
 }
 
 func NewHub() *Hub {
@@ -616,6 +619,9 @@ func (h *Hub) DeliverDaemonRuntime(scopeID string, frame []byte, eventID string)
 		M.WakeupReceivedTotal.Add(1)
 		slog.Debug("daemon websocket relay: invalid frame", "error", err, "scope_id", scopeID, "event_id", eventID)
 		M.WakeupDeliveredMiss.Add(1)
+		return
+	}
+	if h.deliverWorkspaceMCPRelay(msg, frame) {
 		return
 	}
 	if msg.Type == protocol.EventDaemonHeartbeatAck {

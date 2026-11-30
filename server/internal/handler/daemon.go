@@ -3074,6 +3074,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		CustomArgs:             customArgs,
 		McpConfig:              mcpConfig,
 		RestrictedWorkspaceMCP: restricted,
+		WorkspaceMCPRelay:      len(restricted) > 0 && h.DaemonHub != nil && requestHasClientCapability(r, protocol.DaemonCapabilityHermesWorkspaceMCPRelayV1),
 		Model:                  agent.Model.String,
 		ThinkingLevel:          agent.ThinkingLevel.String,
 		ServiceTier:            agent.ServiceTier.String,

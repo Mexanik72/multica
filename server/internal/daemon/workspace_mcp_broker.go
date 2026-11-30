@@ -84,14 +84,26 @@ func workspaceMCPClient() *http.Client {
 	}
 }
 
+func newWorkspaceMCPProxy(binding protocol.RestrictedWorkspaceMCP) (*remoteMCPProxy, error) {
+	endpoint, headers, err := workspaceMCPEndpoint(binding.Config)
+	if err != nil {
+		return nil, fmt.Errorf("restricted MCP server %q: %w", binding.Name, err)
+	}
+	return &remoteMCPProxy{
+		endpoint: endpoint, client: workspaceMCPClient(), path: "/mcp", credentialHeaders: headers,
+		semaphore:             make(chan struct{}, remoteMCPMaxConcurrency),
+		workspaceAllowedTools: append([]string{}, binding.Tools...),
+	}, nil
+}
+
 func startWorkspaceMCPBrokers(ctx context.Context, assignments []protocol.RestrictedWorkspaceMCP) (json.RawMessage, *remoteMCPBrokerSet, error) {
 	set := &remoteMCPBrokerSet{}
 	mounts := make(map[string]map[string]any, len(assignments))
 	for _, binding := range assignments {
-		endpoint, headers, err := workspaceMCPEndpoint(binding.Config)
+		proxy, err := newWorkspaceMCPProxy(binding)
 		if err != nil {
 			set.Close()
-			return nil, nil, fmt.Errorf("restricted MCP server %q: %w", binding.Name, err)
+			return nil, nil, err
 		}
 		token, err := randomBrokerToken()
 		if err != nil {
@@ -103,17 +115,12 @@ func startWorkspaceMCPBrokers(ctx context.Context, assignments []protocol.Restri
 			set.Close()
 			return nil, nil, err
 		}
-		client := workspaceMCPClient()
-		proxy := &remoteMCPProxy{
-			endpoint: endpoint, client: client, path: "/mcp", credentialHeaders: headers, workspaceBrokerToken: token,
-			semaphore:             make(chan struct{}, remoteMCPMaxConcurrency),
-			workspaceAllowedTools: append([]string{}, binding.Tools...),
-		}
+		proxy.workspaceBrokerToken = token
 		server := &http.Server{
 			Handler: proxy, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 			BaseContext: func(net.Listener) context.Context { return ctx },
 		}
-		server.RegisterOnShutdown(client.CloseIdleConnections)
+		server.RegisterOnShutdown(proxy.client.CloseIdleConnections)
 		set.servers = append(set.servers, server)
 		set.listeners = append(set.listeners, listener)
 		go func() { _ = server.Serve(listener) }()

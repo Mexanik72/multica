@@ -521,6 +521,12 @@ The daemon launches QwenPaw as `qwenpaw acp --workspace <per-task dir>`. It writ
 
 The daemon launches MiniMax Code as `mcode acp`, writes the task brief to `AGENTS.md`, and injects bound skills under `.minimax/skills/`. MCode owns model selection and currently advertises `loadSession: false`; Multica therefore starts a fresh MCode session when a later run cannot load the saved session.
 
+#### Restricted workspace MCP for containerized Hermes
+
+Multica sends restricted workspace MCP endpoints in ACP `mcpServers`. Hermes reaches them through the existing Multica server URL using the task token. The server relays requests to the daemon executing the task, where the upstream credentials and the binding's tool policy are applied to discovery and calls.
+
+Containerized Hermes needs the same access to the Multica server as other task clients. Update both the server and daemon to use the relay. Define restricted servers in Multica and keep their upstream entries out of the Hermes profile.
+
 #### Hermes agent memory
 
 On Windows, detected Hermes versions 0.22 and later use a daemon-owned foreground

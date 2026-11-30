@@ -462,12 +462,13 @@ type repoCacheBackend interface {
 
 // Daemon is the local agent runtime that polls for and executes tasks.
 type Daemon struct {
-	cfg        Config
-	client     *Client
-	repoCache  repoCacheBackend
-	skillCache *SkillBundleCache
-	warmPool   *agent.WarmSessionPool
-	logger     *slog.Logger
+	workspaceMCPTasks sync.Map // task ID -> *workspaceMCPRelayTask
+	cfg               Config
+	client            *Client
+	repoCache         repoCacheBackend
+	skillCache        *SkillBundleCache
+	warmPool          *agent.WarmSessionPool
+	logger            *slog.Logger
 
 	// gitCALastErr is the last applyGitCACerts failure, so a persistent one
 	// (e.g. on Windows) is logged once rather than on every repo refresh.
@@ -8646,12 +8647,25 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		if provider != "hermes" || rt == nil || rt.ProfileID != "" {
 			return TaskResult{}, errors.New("restricted MCP tools require a local built-in Hermes runtime")
 		}
-		mounts, brokers, err := startWorkspaceMCPBrokers(ctx, task.Agent.RestrictedWorkspaceMCP)
-		if err != nil {
-			return TaskResult{}, fmt.Errorf("prepare restricted MCP servers: %w", err)
+		if task.Agent.WorkspaceMCPRelay {
+			mounts, cleanup, err := d.registerWorkspaceMCPRelay(ctx, task)
+			if err != nil {
+				return TaskResult{}, fmt.Errorf("prepare restricted MCP relay: %w", err)
+			}
+			defer cleanup()
+			hermesRestrictedMCP = mounts
+			effectiveMcpConfig, err = mergeTaskRemoteMCPConfig(effectiveMcpConfig, mounts)
+			if err != nil {
+				return TaskResult{}, fmt.Errorf("merge restricted Hermes ACP MCP configuration: %w", err)
+			}
+		} else {
+			mounts, brokers, err := startWorkspaceMCPBrokers(ctx, task.Agent.RestrictedWorkspaceMCP)
+			if err != nil {
+				return TaskResult{}, fmt.Errorf("prepare restricted MCP servers: %w", err)
+			}
+			defer brokers.Close()
+			hermesRestrictedMCP = mounts
 		}
-		defer brokers.Close()
-		hermesRestrictedMCP = mounts
 	}
 	// Decode openclaw-specific runtime_config knobs once so reuse / prepare /
 	// ExecOptions all see the same mode + gateway pin (issue #3260). Parse
@@ -9385,7 +9399,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		WarmPool:       taskWarmPool,
 	}
 	if len(hermesRestrictedMCP) > 0 {
-		if err := execenv.ConfigureHermesWorkspaceMCP(env.HermesHome, hermesRestrictedMCP); err != nil {
+		if err := execenv.ConfigureHermesWorkspaceMCP(env.HermesHome, hermesRestrictedMCP, task.Agent.WorkspaceMCPRelay); err != nil {
 			return TaskResult{}, fmt.Errorf("apply restricted Hermes MCP configuration: %w", err)
 		}
 	}

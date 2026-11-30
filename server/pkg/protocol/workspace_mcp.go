@@ -3,9 +3,43 @@ package protocol
 import (
 	"encoding/json"
 	"regexp"
+	"time"
 )
 
 const DaemonCapabilityHermesWorkspaceMCPToolsV1 = "hermes-workspace-mcp-tools-v1"
+const DaemonCapabilityHermesWorkspaceMCPRelayV1 = "hermes-workspace-mcp-relay-v1"
+
+const (
+	WorkspaceMCPRelayPath          = "/api/tasks/mcp"
+	WorkspaceMCPRelayRequestEvent  = "daemon:workspace_mcp_request"
+	WorkspaceMCPRelayResponseEvent = "daemon:workspace_mcp_response"
+	WorkspaceMCPRelayRequestLimit  = 1 << 20
+	WorkspaceMCPRelayReportLimit   = 6 << 20
+	WorkspaceMCPRelayTimeout       = 35 * time.Second
+)
+
+type WorkspaceMCPRelayRequest struct {
+	ID              string    `json:"id"`
+	TaskID          string    `json:"task_id"`
+	RuntimeID       string    `json:"runtime_id"`
+	TokenHash       string    `json:"token_hash"`
+	Server          string    `json:"server"`
+	Method          string    `json:"method"`
+	SessionID       string    `json:"session_id,omitempty"`
+	ProtocolVersion string    `json:"protocol_version,omitempty"`
+	Body            []byte    `json:"body,omitempty"`
+	Deadline        time.Time `json:"deadline"`
+}
+
+type WorkspaceMCPRelayResponse struct {
+	ID              string `json:"id"`
+	TaskID          string `json:"task_id"`
+	RuntimeID       string `json:"runtime_id"`
+	Status          int    `json:"status"`
+	SessionID       string `json:"session_id,omitempty"`
+	ProtocolVersion string `json:"protocol_version,omitempty"`
+	Body            []byte `json:"body,omitempty"`
+}
 
 const MaxWorkspaceMCPTools = 1000
 

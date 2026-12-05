@@ -96,6 +96,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"files/{fileId}":                 {why: "a skill file"},
 	"versions/{version}":             {why: "a skill version"},
 	"mcp-servers/{serverId}":         {why: "a workspace MCP server"},
+	"mcp/{server}":                   {why: "a workspace MCP server name, resolved only for the task bound to the caller's token"},
 	"probes/{requestId}":             {why: "an agent's workspace MCP tool-discovery request"},
 	"squads/{id}":                    {why: "a workspace squad"},
 	"labels/{id}":                    {why: "a workspace label"},

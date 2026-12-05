@@ -253,7 +253,7 @@ func (h *Handler) ProbeAssignedWorkspaceMcp(w http.ResponseWriter, r *http.Reque
 	if !ok {
 		return
 	}
-	if mcpTransportOf(server.Config) != "http" {
+	if h.workspaceMcpServerTransport(server) != "http" {
 		writeError(w, http.StatusBadRequest, "tool discovery requires a Streamable HTTP server")
 		return
 	}
@@ -330,7 +330,7 @@ func (h *Handler) requireDaemonMcpProbeCaller(w http.ResponseWriter, r *http.Req
 		return true
 	}
 	switch middleware.DaemonAuthPathFromContext(r.Context()) {
-	case middleware.DaemonAuthPathPAT, middleware.DaemonAuthPathCloudPAT, middleware.DaemonAuthPathDaemonToken:
+	case middleware.DaemonAuthPathPAT, middleware.DaemonAuthPathDaemonToken:
 		return true
 	default:
 		writeError(w, http.StatusNotFound, "not found")
@@ -383,7 +383,16 @@ func (h *Handler) GetDaemonMcpProbeJob(w http.ResponseWriter, r *http.Request) {
 	server, err := h.Queries.GetAssignedWorkspaceMcpServer(r.Context(), db.GetAssignedWorkspaceMcpServerParams{
 		ID: parseUUID(req.ServerID), WorkspaceID: rt.WorkspaceID, AgentID: parseUUID(req.AgentID),
 	})
-	if err != nil || !server.UpdatedAt.Time.Equal(req.ConfigVersion) || mcpTransportOf(server.Config) != "http" {
+	if err != nil || !server.UpdatedAt.Time.Equal(req.ConfigVersion) {
+		writeError(w, http.StatusConflict, "MCP assignment or configuration changed; reload the tool list")
+		return
+	}
+	config, err := h.workspaceMcpServerConfig(server)
+	if err != nil {
+		writeError(w, http.StatusServiceUnavailable, "MCP configuration could not be opened")
+		return
+	}
+	if mcpTransportOf(config) != "http" {
 		writeError(w, http.StatusConflict, "MCP assignment or configuration changed; reload the tool list")
 		return
 	}
@@ -392,7 +401,7 @@ func (h *Handler) GetDaemonMcpProbeJob(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"request_id":  req.ID,
 		"server_name": server.Name,
-		"config":      json.RawMessage(server.Config),
+		"config":      config,
 	})
 }
 

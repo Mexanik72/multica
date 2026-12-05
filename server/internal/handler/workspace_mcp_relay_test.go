@@ -46,7 +46,7 @@ func TestWorkspaceMCPGatewayUsesOnlyTheBoundRunningTask(t *testing.T) {
 	t.Cleanup(func() { _ = testHandler.Queries.DeleteTaskTokensByTask(context.Background(), parseUUID(taskID)) })
 	capture := &workspaceMCPRelayCapture{}
 	h := &Handler{Queries: testHandler.Queries, DaemonWorkspaceMCP: capture}
-	serve := middleware.Auth(h.Queries, nil, nil, nil)(http.HandlerFunc(h.ServeWorkspaceMCP))
+	serve := middleware.Auth(h.Queries, nil, nil)(http.HandlerFunc(h.ServeWorkspaceMCP))
 	call := func() *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
 		request = withURLParam(request, "server", "issues")

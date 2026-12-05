@@ -65,16 +65,17 @@ func (q *Queries) CountWorkspaceMcpServerAgents(ctx context.Context, workspaceID
 }
 
 const createWorkspaceMcpServer = `-- name: CreateWorkspaceMcpServer :one
-INSERT INTO workspace_mcp_server (workspace_id, name, config, created_by)
-VALUES ($1, $2, $3, $4)
-RETURNING id, workspace_id, name, config, created_by, created_at, updated_at
+INSERT INTO workspace_mcp_server (workspace_id, name, config, created_by, config_sealed)
+VALUES ($1, $2, $3, $4, $5::bytea)
+RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed
 `
 
 type CreateWorkspaceMcpServerParams struct {
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Name        string      `json:"name"`
-	Config      []byte      `json:"config"`
-	CreatedBy   pgtype.UUID `json:"created_by"`
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	Name         string      `json:"name"`
+	Config       []byte      `json:"config"`
+	CreatedBy    pgtype.UUID `json:"created_by"`
+	ConfigSealed []byte      `json:"config_sealed"`
 }
 
 func (q *Queries) CreateWorkspaceMcpServer(ctx context.Context, arg CreateWorkspaceMcpServerParams) (WorkspaceMcpServer, error) {
@@ -83,6 +84,7 @@ func (q *Queries) CreateWorkspaceMcpServer(ctx context.Context, arg CreateWorksp
 		arg.Name,
 		arg.Config,
 		arg.CreatedBy,
+		arg.ConfigSealed,
 	)
 	var i WorkspaceMcpServer
 	err := row.Scan(
@@ -93,6 +95,7 @@ func (q *Queries) CreateWorkspaceMcpServer(ctx context.Context, arg CreateWorksp
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfigSealed,
 	)
 	return i, err
 }
@@ -127,7 +130,7 @@ func (q *Queries) DeleteWorkspaceMcpServer(ctx context.Context, arg DeleteWorksp
 }
 
 const getAssignedWorkspaceMcpServer = `-- name: GetAssignedWorkspaceMcpServer :one
-SELECT s.id, s.workspace_id, s.name, s.config, s.created_by, s.created_at, s.updated_at FROM workspace_mcp_server s
+SELECT s.id, s.workspace_id, s.name, s.config, s.created_by, s.created_at, s.updated_at, s.config_sealed FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
 JOIN agent a ON a.id = ams.agent_id AND a.workspace_id = s.workspace_id
 WHERE s.id = $1 AND s.workspace_id = $2 AND a.id = $3 AND a.archived_at IS NULL
@@ -150,12 +153,13 @@ func (q *Queries) GetAssignedWorkspaceMcpServer(ctx context.Context, arg GetAssi
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfigSealed,
 	)
 	return i, err
 }
 
 const getWorkspaceMcpServer = `-- name: GetWorkspaceMcpServer :one
-SELECT id, workspace_id, name, config, created_by, created_at, updated_at FROM workspace_mcp_server
+SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed FROM workspace_mcp_server
 WHERE id = $1 AND workspace_id = $2
 `
 
@@ -175,12 +179,13 @@ func (q *Queries) GetWorkspaceMcpServer(ctx context.Context, arg GetWorkspaceMcp
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfigSealed,
 	)
 	return i, err
 }
 
 const listAgentMcpServers = `-- name: ListAgentMcpServers :many
-SELECT s.id, s.workspace_id, s.name, s.config, s.created_at, s.updated_at, ams.enabled, ams.allowed_tools
+SELECT s.id, s.workspace_id, s.name, s.config, s.config_sealed, s.created_at, s.updated_at, ams.enabled, ams.allowed_tools
 FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
 WHERE ams.agent_id = $1
@@ -192,6 +197,7 @@ type ListAgentMcpServersRow struct {
 	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
 	Name         string             `json:"name"`
 	Config       []byte             `json:"config"`
+	ConfigSealed []byte             `json:"config_sealed"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
 	Enabled      bool               `json:"enabled"`
@@ -214,6 +220,7 @@ func (q *Queries) ListAgentMcpServers(ctx context.Context, agentID pgtype.UUID) 
 			&i.WorkspaceID,
 			&i.Name,
 			&i.Config,
+			&i.ConfigSealed,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Enabled,
@@ -230,7 +237,7 @@ func (q *Queries) ListAgentMcpServers(ctx context.Context, agentID pgtype.UUID) 
 }
 
 const listEnabledAgentMcpServers = `-- name: ListEnabledAgentMcpServers :many
-SELECT s.name, s.config, ams.allowed_tools
+SELECT s.name, s.workspace_id, s.config, s.config_sealed, ams.allowed_tools
 FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id
 WHERE ams.agent_id = $1 AND ams.enabled = TRUE
@@ -238,9 +245,11 @@ ORDER BY s.name ASC
 `
 
 type ListEnabledAgentMcpServersRow struct {
-	Name         string   `json:"name"`
-	Config       []byte   `json:"config"`
-	AllowedTools []string `json:"allowed_tools"`
+	Name         string      `json:"name"`
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	Config       []byte      `json:"config"`
+	ConfigSealed []byte      `json:"config_sealed"`
+	AllowedTools []string    `json:"allowed_tools"`
 }
 
 // Claim path: only bound AND enabled servers reach the runtime. An unbound
@@ -255,7 +264,13 @@ func (q *Queries) ListEnabledAgentMcpServers(ctx context.Context, agentID pgtype
 	items := []ListEnabledAgentMcpServersRow{}
 	for rows.Next() {
 		var i ListEnabledAgentMcpServersRow
-		if err := rows.Scan(&i.Name, &i.Config, &i.AllowedTools); err != nil {
+		if err := rows.Scan(
+			&i.Name,
+			&i.WorkspaceID,
+			&i.Config,
+			&i.ConfigSealed,
+			&i.AllowedTools,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -267,7 +282,7 @@ func (q *Queries) ListEnabledAgentMcpServers(ctx context.Context, agentID pgtype
 }
 
 const listWorkspaceMcpServers = `-- name: ListWorkspaceMcpServers :many
-SELECT id, workspace_id, name, config, created_by, created_at, updated_at FROM workspace_mcp_server
+SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed FROM workspace_mcp_server
 WHERE workspace_id = $1
 ORDER BY name ASC
 `
@@ -292,6 +307,7 @@ func (q *Queries) ListWorkspaceMcpServers(ctx context.Context, workspaceID pgtyp
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ConfigSealed,
 		); err != nil {
 			return nil, err
 		}
@@ -407,17 +423,22 @@ func (q *Queries) SetAgentMcpServerEnabled(ctx context.Context, arg SetAgentMcpS
 const updateWorkspaceMcpServer = `-- name: UpdateWorkspaceMcpServer :one
 UPDATE workspace_mcp_server SET
     name = COALESCE($3, name),
-    config = COALESCE($4, config),
+    -- config is written as a pair when set_config is true; a sealed write
+    -- stores NULL plaintext, which COALESCE could not express.
+    config = CASE WHEN $4::bool THEN $5::jsonb ELSE config END,
+    config_sealed = CASE WHEN $4::bool THEN $6::bytea ELSE config_sealed END,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, name, config, created_by, created_at, updated_at
+RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed
 `
 
 type UpdateWorkspaceMcpServerParams struct {
-	ID          pgtype.UUID `json:"id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	Name        pgtype.Text `json:"name"`
-	Config      []byte      `json:"config"`
+	ID           pgtype.UUID `json:"id"`
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	Name         pgtype.Text `json:"name"`
+	SetConfig    pgtype.Bool `json:"set_config"`
+	Config       []byte      `json:"config"`
+	ConfigSealed []byte      `json:"config_sealed"`
 }
 
 // Full replace of one entry. The name can change here (unlike the previous
@@ -428,7 +449,9 @@ func (q *Queries) UpdateWorkspaceMcpServer(ctx context.Context, arg UpdateWorksp
 		arg.ID,
 		arg.WorkspaceID,
 		arg.Name,
+		arg.SetConfig,
 		arg.Config,
+		arg.ConfigSealed,
 	)
 	var i WorkspaceMcpServer
 	err := row.Scan(
@@ -439,6 +462,7 @@ func (q *Queries) UpdateWorkspaceMcpServer(ctx context.Context, arg UpdateWorksp
 		&i.CreatedBy,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ConfigSealed,
 	)
 	return i, err
 }

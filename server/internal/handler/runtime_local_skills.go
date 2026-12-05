@@ -590,7 +590,7 @@ func (h *Handler) requireRuntimeLocalSkillAccess(w http.ResponseWriter, r *http.
 		return runtimeIDAndWorkspace{}, false
 	}
 
-	if rt.ownerID != "" && rt.ownerID == uuidToString(member.UserID) {
+	if rt.ownerID != "" && rt.ownerID == uuidToString(member.UserID) && h.requestIsUser(r, member.UserID) {
 		return rt, true
 	}
 
@@ -728,11 +728,17 @@ func (h *Handler) pendingLocalSkillInventory(ctx context.Context, runtimeID stri
 		}
 		return nil
 	}
-	var args []string
-	_ = json.Unmarshal(agent.CustomArgs, &args)
+	env, envErr := h.agentCustomEnv(agent)
+	args, argsErr := h.agentCustomArgs(agent)
+	if envErr != nil || argsErr != nil {
+		if err := h.LocalSkillListStore.Fail(ctx, req.ID, "agent settings could not be decrypted"); err != nil {
+			slog.Warn("failed to close agent skill discovery request", "request_id", req.ID, "error", err)
+		}
+		return nil
+	}
 	pending.HermesAgent = &protocol.HermesSkillInventoryAgent{
 		ID:       req.AgentID,
-		Home:     unmarshalCustomEnv(agent)["HERMES_HOME"],
+		Home:     env["HERMES_HOME"],
 		Args:     args,
 		SkillKey: req.SkillKey,
 	}

@@ -227,11 +227,34 @@ describe("agent messaging channels", () => {
     expect(screen.queryByRole("button", { name: "Manage Lark" })).toBeNull();
     expect(screen.queryByText("qyapi_chat_manage")).toBeNull();
   });
+  it("offers a single Add action and an empty state when no channel is connected", async () => {
+    show(<AgentChannelsSection agent={agent} />);
+    expect(
+      await screen.findByText("No messaging channels connected"),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add" })).toHaveLength(1);
+    expect(
+      screen.queryByRole("button", { name: "Add messaging channel" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("does not claim no channels are connected while a platform failed to load", async () => {
+    vi.mocked(api.listTelegramInstallations).mockRejectedValue(
+      new Error("offline"),
+    );
+    show(<AgentChannelsSection agent={agent} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Telegram");
+    expect(screen.queryByText("No messaging channels connected")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Add" })).toHaveLength(1);
+  });
+
   it("does not offer management to someone without workspace membership", async () => {
     state.member = false;
     const { container } = show(<AgentChannelsSection agent={agent} />);
     expect(
-      screen.queryByRole("button", { name: "Add messaging channel" }),
+      screen.queryByRole("button", { name: "Add" }),
     ).toBeNull();
     expect(container).toBeEmptyDOMElement();
     expect(api.listLarkInstallations).not.toHaveBeenCalled();
@@ -245,20 +268,16 @@ describe("agent messaging channels", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("gives an agent owner Feishu, DingTalk and WeChat, with admin-only platforms labelled", async () => {
+  it("gives an agent owner Feishu, Slack, DingTalk and WeChat, with admin-only platforms labelled", async () => {
     state.role = "member";
     show(<AgentChannelsSection agent={agent} />);
-    await waitFor(() =>
-      expect(
-        screen.getAllByRole("button", { name: "Add messaging channel" }).length,
-      ).toBeGreaterThan(0),
-    );
-    fireEvent.click(
-      screen.getAllByRole("button", { name: "Add messaging channel" })[0]!,
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }));
     const dialog = await screen.findByRole("dialog");
     expect(
       within(dialog).getByRole("button", { name: /^Feishu$/ }),
+    ).toBeEnabled();
+    expect(
+      within(dialog).getByRole("button", { name: /^Slack$/ }),
     ).toBeEnabled();
     expect(
       within(dialog).getByRole("button", { name: /^DingTalk$/ }),
@@ -266,9 +285,6 @@ describe("agent messaging channels", () => {
     expect(
       within(dialog).getByRole("button", { name: /^WeChat$/ }),
     ).toBeEnabled();
-    expect(
-      within(dialog).getByRole("button", { name: /Slack Ask an admin/ }),
-    ).toBeDisabled();
     expect(
       within(dialog).getByRole("button", { name: /Telegram Ask an admin/ }),
     ).toBeDisabled();
@@ -349,14 +365,14 @@ describe("agent messaging channels", () => {
       ]) as never,
     );
     show(<AgentChannelsSection agent={agent} />);
-    await screen.findAllByRole("button", { name: "Add messaging channel" });
+    await screen.findByText("No messaging channels connected");
     expect(screen.queryByText("Telegram")).toBeNull();
   });
 
   it.each(["lark", "slack", "dingtalk", "wecom", "telegram", "mattermost", "weixin"] as const)(
     "confirms %s disconnect and preserves the connection on failure",
     async (channel) => {
-      if (channel === "weixin") state.role = "member";
+      if (channel === "weixin" || channel === "slack") state.role = "member";
       const methods = {
         lark: ["listLarkInstallations", "deleteLarkInstallation"],
         slack: ["listSlackInstallations", "deleteSlackInstallation"],
@@ -563,6 +579,7 @@ describe("shared connection dialog", () => {
   ] as const)(
     "submits %s through the existing API and closes after success",
     async (channel, method, labels, payload) => {
+      if (channel === "slack" || channel === "dingtalk") state.role = "member";
       const close = vi.fn();
       vi.mocked(api[method]).mockResolvedValue(active as never);
       show(
@@ -677,10 +694,17 @@ describe("workspace overview", () => {
       "/acme/agents/agent-1?view=channels",
     );
     expect(state.replace).toHaveBeenCalledWith("/acme/settings?tab=channels");
-    expect(screen.getByText("Who can connect")).toBeInTheDocument();
     expect(screen.getByTestId("integration-channel-icon-mattermost")).toBeInTheDocument();
     expect(screen.getByTestId("integration-channel-icon-weixin")).toBeInTheDocument();
+    expect(screen.queryByText("Who can connect")).toBeNull();
+    expect(screen.getAllByText("Agent owner or workspace admin")).toHaveLength(4);
+    expect(screen.getAllByText("Workspace admins only")).toHaveLength(3);
     expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(7);
+    for (const channel of ["lark", "slack", "dingtalk", "wecom", "telegram", "mattermost", "weixin"]) {
+      expect(
+        document.querySelector(`[data-settings-anchor="${channel}"]`),
+      ).not.toBeNull();
+    }
   });
 
   it("reports failed reads as unavailable and keeps a retry control", async () => {

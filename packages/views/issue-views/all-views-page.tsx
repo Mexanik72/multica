@@ -41,6 +41,7 @@ import {
   CollectionPageState,
   CollectionScopeItems,
 } from "../layout/collection-page";
+import { V1IssuesTabs } from "../layout/v1-section-tabs";
 import {
   CollectionEmptyValue,
   CollectionList,
@@ -172,7 +173,8 @@ export function AllViewsPage() {
       align: "end",
       className: "tabular-nums",
       cell: (row) => {
-        const count = row.kind === "view" ? issueViewFilterCount(row.view.query) : 0;
+        const count =
+          row.kind === "view" ? issueViewFilterCount(row.view.query, row.view.scope_variant) : 0;
         return count > 0 ? count : <CollectionEmptyValue />;
       },
     },
@@ -241,6 +243,7 @@ export function AllViewsPage() {
             options={SCOPES.map((value) => ({ value, label: scopeLabel[value], count: counts[value] }))}
           />
         }
+        tools={<V1IssuesTabs />}
         actions={<CollectionCreateButton label={t(($) => $.views.directory.new_view)} onClick={newView} />}
       />
       <CollectionList

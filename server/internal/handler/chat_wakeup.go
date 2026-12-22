@@ -1,14 +1,18 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -20,9 +24,10 @@ type ChatWakeupResponse struct {
 	AgentID          string          `json:"agent_id"`
 	Title            string          `json:"title"`
 	Instruction      string          `json:"instruction"`
-	Kind             string          `json:"kind"`
-	Condition        json.RawMessage `json:"condition,omitempty"`
-	IntervalSeconds  *int64          `json:"interval_seconds"`
+	Kind             string                      `json:"kind"`
+	Condition        json.RawMessage             `json:"condition,omitempty"`
+	Progress         *service.ChatWakeupProgress `json:"progress,omitempty"`
+	IntervalSeconds  *int64                      `json:"interval_seconds"`
 	FireAt           *string         `json:"fire_at"`
 	NextEvalAt       string          `json:"next_eval_at"`
 	ExpiresAt        string          `json:"expires_at"`
@@ -76,6 +81,8 @@ func chatWakeupToResponse(w db.ChatWakeup) ChatWakeupResponse {
 
 func chatWakeupError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, service.ErrChatWakeupFeatureDisabled):
+		writeErrorCode(w, http.StatusForbidden, "feature_disabled", err.Error())
 	case errors.Is(err, service.ErrChatWakeupInput):
 		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, service.ErrChatWakeupLimit):
@@ -132,6 +139,13 @@ func (h *Handler) listChatWakeups(w http.ResponseWriter, r *http.Request, sessio
 		writeError(w, http.StatusInternalServerError, "failed to list chat wakeups")
 		return
 	}
+	workspaceID := ctxWorkspaceID(r.Context())
+	viewerHidden, ok := h.requestHiddenProjects(w, r, workspaceID)
+	if !ok {
+		return
+	}
+	viewerUUID, _ := h.parseUserUUIDOrZero(requestUserID(r))
+	agentOwners := make(map[pgtype.UUID]pgtype.UUID)
 	resp := make([]ChatWakeupResponse, 0, len(rows))
 	for _, row := range rows {
 		item := chatWakeupToResponse(db.ChatWakeup{
@@ -145,9 +159,56 @@ func (h *Handler) listChatWakeups(w http.ResponseWriter, r *http.Request, sessio
 			LastFiredAt: row.LastFiredAt, LastError: row.LastError, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		})
 		item.LastTaskStatus = row.LastTaskStatus
+		if row.Status == "active" && row.Kind == "condition" && len(row.Condition) > 0 {
+			ownerID, cached := agentOwners[row.AgentID]
+			if !cached {
+				if ag, agErr := h.Queries.GetAgent(r.Context(), row.AgentID); agErr == nil {
+					ownerID = ag.OwnerID
+				}
+				agentOwners[row.AgentID] = ownerID
+			}
+			principals := []pgtype.UUID{row.RequesterID, ownerID}
+			if viewerUUID.Valid && r.Header.Get("X-Actor-Source") != "task_token" {
+				principals = append(principals, viewerUUID)
+			}
+			if progress, err := h.chatWakeups().ComputeChatWakeupProgress(r.Context(), row.WorkspaceID, row.Condition, principals...); err == nil && progress != nil {
+				// Also respect caller-resolved hidden projects (covers agent runs via task tokens).
+				if viewerHidden.Empty() || h.wakeupProgressVisibleTo(r.Context(), row.WorkspaceID, row.Condition, viewerHidden) {
+					item.Progress = progress
+				}
+			}
+		}
 		resp = append(resp, item)
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *Handler) wakeupProgressVisibleTo(ctx context.Context, workspaceID pgtype.UUID, rawCondition []byte, hidden projectaccess.Hidden) bool {
+	if hidden.Empty() {
+		return true
+	}
+	var c service.ChatWakeupCondition
+	if json.Unmarshal(rawCondition, &c) != nil {
+		return false
+	}
+	ids := c.IssueIDs
+	if c.Type == "issue" && c.IssueID != "" {
+		ids = []string{c.IssueID}
+	}
+	for _, rawID := range ids {
+		id, err := util.ParseUUID(rawID)
+		if err != nil {
+			continue
+		}
+		issue, err := h.Queries.GetIssue(ctx, id)
+		if err != nil || issue.WorkspaceID != workspaceID {
+			continue
+		}
+		if issue.ProjectID.Valid && !hidden.CanSeeProject(issue.ProjectID) {
+			return false
+		}
+	}
+	return true
 }
 
 // ---- Agent endpoints: the calling chat turn's own conversation ----
@@ -183,6 +244,7 @@ func (h *Handler) CreateChatTurnWakeup(w http.ResponseWriter, r *http.Request) {
 		chatWakeupError(w, err)
 		return
 	}
+	h.maybeRefreshPRForChatWakeup(r.Context(), created.WorkspaceID, created.Condition)
 	writeJSON(w, http.StatusCreated, chatWakeupToResponse(created))
 }
 
@@ -209,7 +271,41 @@ func (h *Handler) UpdateChatTurnWakeup(w http.ResponseWriter, r *http.Request) {
 		chatWakeupError(w, err)
 		return
 	}
+	h.maybeRefreshPRForChatWakeup(r.Context(), updated.WorkspaceID, updated.Condition)
 	writeJSON(w, http.StatusOK, chatWakeupToResponse(updated))
+}
+
+// maybeRefreshPRForChatWakeup kicks off a non-blocking snapshot refresh for an
+// open/draft GitHub PR when a chat wakeup watching its checks is saved and the
+// PR's snapshot is missing or stale.
+func (h *Handler) maybeRefreshPRForChatWakeup(ctx context.Context, workspaceID pgtype.UUID, rawCondition []byte) {
+	if !h.PRRefresh.Enabled() || len(rawCondition) == 0 {
+		return
+	}
+	var cond service.ChatWakeupCondition
+	if json.Unmarshal(rawCondition, &cond) != nil || cond.Type != "pull_request" || cond.Event != "checks_finished" {
+		return
+	}
+	owner, repo, ok := strings.Cut(cond.Repo, "/")
+	if !ok || owner == "" || repo == "" || cond.Number <= 0 {
+		return
+	}
+	row, err := h.Queries.GetGitHubPRForRefresh(ctx, db.GetGitHubPRForRefreshParams{
+		WorkspaceID: workspaceID,
+		RepoOwner:   owner,
+		RepoName:    repo,
+		PrNumber:    cond.Number,
+	})
+	if err != nil || (row.State != "open" && row.State != "draft") {
+		return
+	}
+	h.PRRefresh.MaybeEnqueueOnView(
+		row.InstallationID, row.RepoOwner, row.RepoName, row.PrNumber,
+		row.SnapshotFetchedAt.Time,
+		row.SnapshotFetchedAt.Valid &&
+			row.SnapshotHeadSha != "" &&
+			row.SnapshotHeadSha == row.HeadSha,
+	)
 }
 
 func (h *Handler) CancelChatTurnWakeup(w http.ResponseWriter, r *http.Request) {
@@ -345,6 +441,21 @@ func (h *Handler) RetryChatSessionWakeup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, http.StatusOK, chatWakeupToResponse(retried))
+}
+
+// FireChatSessionWakeup wakes the agent immediately for an active wakeup ("Wake now").
+func (h *Handler) FireChatSessionWakeup(w http.ResponseWriter, r *http.Request) {
+	sessionID, id, ok := h.chatSessionWakeupForUser(w, r)
+	if !ok {
+		return
+	}
+	callerUUID, _ := h.parseUserUUIDOrZero(requestUserID(r))
+	fired, err := h.chatWakeups().WakeNow(r.Context(), sessionID, id, callerUUID)
+	if err != nil {
+		chatWakeupError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, chatWakeupToResponse(fired))
 }
 
 // ListMyChatWakeups lists the wakeups across the caller's conversations in

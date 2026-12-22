@@ -826,8 +826,10 @@ func TestPrivateProjectWakeupListsSkipOutsiders(t *testing.T) {
 	create()
 	paused := create()
 	dbfx.Exec(t, "UPDATE issue_wakeup SET enabled=false,paused_reason='rate',disabled_at=now() WHERE id=$1", paused)
-	// An open sub-issue makes the secret issue's child-done system rule listable.
-	dbfx.Issue(t, f.marker+" secret child", testutil.Cols{"project_id": f.projectID, "parent_issue_id": f.secretIssue})
+	// An open sub-issue with an active run makes the secret issue's child-done
+	// system rule listable and actively waiting.
+	secretChild := dbfx.Issue(t, f.marker+" secret child", testutil.Cols{"project_id": f.projectID, "parent_issue_id": f.secretIssue})
+	dbfx.Task(t, agent, testutil.Cols{"issue_id": secretChild, "runtime_id": testRuntimeID, "status": "running"})
 	if w := putChildDoneRule(t, f.secretIssue, map[string]any{"instruction": "Advance."}); w.Code != http.StatusOK {
 		t.Fatalf("create system rule: %d %s", w.Code, w.Body.String())
 	}
@@ -875,6 +877,9 @@ func TestPrivateProjectWakeupListsSkipOutsiders(t *testing.T) {
 		}
 		if got := onSecretIssue(tc.userID, testHandler.ListWorkspaceWakeupSummaries, "/api/issue-wakeup-summaries") > 0; got != tc.visible {
 			t.Errorf("%s: wakeup summaries include the secret issue = %v, want %v", tc.name, got, tc.visible)
+		}
+		if got := onSecretIssue(tc.userID, testHandler.ListWorkspaceWaitingSummaries, "/api/issue-waiting-summaries") > 0; got != tc.visible {
+			t.Errorf("%s: waiting summaries include the secret issue = %v, want %v", tc.name, got, tc.visible)
 		}
 		if got := onSecretIssue(tc.userID, testHandler.ListPausedWakeups, "/api/issue-wakeup-paused") > 0; got != tc.visible {
 			t.Errorf("%s: paused wakeups include the secret issue = %v, want %v", tc.name, got, tc.visible)
@@ -1131,6 +1136,30 @@ func TestPrivateProjectWorkingAgentsHiddenFromOutsiders(t *testing.T) {
 		}
 		if userID != f.insider && len(agents) != 0 {
 			t.Fatalf("private project's working agents exposed to %s: %+v", userID, agents)
+		}
+	}
+}
+
+func TestPrivateProjectWorkingAgentsUnderHiddenParent(t *testing.T) {
+	f := newPrivateProjectFixture(t)
+	agentID := createHandlerTestAgent(t, f.marker+" sub-issue agent", []byte(`{}`))
+	child := dbfx.Issue(t, f.marker+" secret sub-issue", testutil.Cols{"project_id": f.projectID, "parent_issue_id": f.secretIssue})
+	dbfx.Task(t, agentID, testutil.Cols{"issue_id": child, "runtime_id": testRuntimeID, "status": "running", "started_at": time.Now()})
+	for _, userID := range []string{f.outsider, f.outsideAdmin, f.insider} {
+		req := asUser(newRequest(http.MethodGet, "/api/working-agents?type=issue&parent="+f.secretIssue, nil), userID)
+		var agents []WorkspaceWorkingAgent
+		testutil.Call(t, testHandler.ListWorkspaceWorkingAgents, req).Want(http.StatusOK).JSON(&agents)
+		found := false
+		for _, a := range agents {
+			if a.ID == agentID {
+				found = a.RunningTaskCount == 1
+			}
+		}
+		if userID == f.insider && !found {
+			t.Fatalf("project member lost the agent working under the issue: %+v", agents)
+		}
+		if userID != f.insider && len(agents) != 0 {
+			t.Fatalf("working agents under a private issue exposed to %s: %+v", userID, agents)
 		}
 	}
 }

@@ -37,7 +37,7 @@
 для `main` оставьте возможность обновлять её fast-forward. Текущие workflow
 [CI](.github/workflows/ci.yml) и [Mobile Verify](.github/workflows/mobile-verify.yml)
 нацелены на `main`. До настройки сборки для `fork/main` запускайте проверки по
-разделу Development and Verification в [AGENTS.md](AGENTS.md) локально.
+разделу Verification в [AGENTS.md](AGENTS.md) локально.
 
 ## Ограничивайте расхождение с upstream
 
@@ -152,13 +152,12 @@ MULTICA_IMAGE_TAG=sha-<полный SHA из успешной сборки>
 добавьте в `.env`:
 
 ```dotenv
-FF_DOCS_V1=true
 COLLAB_SECRET=<результат openssl rand -hex 32>
 COMPOSE_PROFILES=collab
 ```
 
 Для совместного редактирования описаний задач также требуется
-`FF_ISSUE_DESCRIPTION_LIVE=true`. Обе возможности пока выключены по умолчанию.
+`FF_ISSUE_DESCRIPTION_LIVE=true`. Сами Workspace Docs включены по умолчанию.
 Задавайте `COLLAB_SECRET` и включайте профиль вместе: секрет без работающего
 `collab` заставляет редактор ждать перед переходом к сохранению через API.
 

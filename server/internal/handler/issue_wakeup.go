@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -199,6 +200,53 @@ func (h *Handler) ListWorkspaceWakeupSummaries(w http.ResponseWriter, r *http.Re
 	writeJSON(w, 200, out)
 }
 
+func (h *Handler) ListWorkspaceWaitingSummaries(w http.ResponseWriter, r *http.Request) {
+	workspaceID := h.resolveWorkspaceID(r)
+	member, ok := h.workspaceMember(w, r, workspaceID)
+	if !ok {
+		return
+	}
+	actorType, actorID := h.resolveActor(r, requestUserID(r), workspaceID)
+	allowed, ok := h.accessibleAgentIDs(r.Context(), workspaceID, actorType, actorID, member.Role)
+	if !ok {
+		writeError(w, 500, "failed to resolve agent access")
+		return
+	}
+	ids := make([]pgtype.UUID, 0, len(allowed))
+	for id := range allowed {
+		ids = append(ids, parseUUID(id))
+	}
+	hidden, ok := h.requestHiddenProjects(w, r, workspaceID)
+	if !ok {
+		return
+	}
+	rows, err := h.Queries.ListWorkspaceWaitingSummaryRows(r.Context(), db.ListWorkspaceWaitingSummaryRowsParams{
+		WorkspaceID:      parseUUID(workspaceID),
+		AgentIds:         ids,
+		HiddenProjectIds: hidden.Param(),
+	})
+	if err != nil {
+		wakeupError(w, err)
+		return
+	}
+	type waitingRow struct {
+		db.ListWorkspaceWaitingSummaryRowsRow
+		Condition json.RawMessage `json:"condition"`
+	}
+	out := make([]waitingRow, 0, len(rows))
+	for _, row := range rows {
+		if row.EventTypes == nil {
+			row.EventTypes = []string{}
+		}
+		var cond json.RawMessage
+		if len(row.Condition) > 0 {
+			cond = json.RawMessage(row.Condition)
+		}
+		out = append(out, waitingRow{ListWorkspaceWaitingSummaryRowsRow: row, Condition: cond})
+	}
+	writeJSON(w, 200, out)
+}
+
 func (h *Handler) CreateIssueWakeup(w http.ResponseWriter, r *http.Request) {
 	issue, ok := h.loadIssueForUser(w, r, chi.URLParam(r, "id"))
 	if !ok {
@@ -239,6 +287,7 @@ func (h *Handler) CreateIssueWakeup(w http.ResponseWriter, r *http.Request) {
 		wakeupError(w, err)
 		return
 	}
+	h.maybeRefreshPRsForIssueWakeup(r.Context(), issue.ID, result.Condition)
 	status := http.StatusCreated
 	if existingID.Valid {
 		status = http.StatusOK
@@ -307,7 +356,40 @@ func (h *Handler) EnableIssueWakeup(w http.ResponseWriter, r *http.Request) {
 		wakeupError(w, err)
 		return
 	}
+	h.maybeRefreshPRsForIssueWakeup(r.Context(), issue.ID, result.Condition)
 	writeJSON(w, 200, result)
+}
+
+// maybeRefreshPRsForIssueWakeup kicks off a non-blocking snapshot refresh for
+// open/draft GitHub PRs linked to issue when a checks/conflicts wakeup is
+// created or re-enabled and the PR's snapshot is missing or stale.
+func (h *Handler) maybeRefreshPRsForIssueWakeup(ctx context.Context, issueID pgtype.UUID, rawCondition []byte) {
+	if !h.PRRefresh.Enabled() || len(rawCondition) == 0 {
+		return
+	}
+	var cond service.WakeupCondition
+	if json.Unmarshal(rawCondition, &cond) != nil || cond.Type != "pull_request" {
+		return
+	}
+	if cond.Event != "checks_finished" && cond.Event != "conflicts" {
+		return
+	}
+	rows, err := h.Queries.ListPullRequestsByIssue(ctx, issueID)
+	if err != nil {
+		return
+	}
+	for _, row := range rows {
+		if row.State != "open" && row.State != "draft" {
+			continue
+		}
+		h.PRRefresh.MaybeEnqueueOnView(
+			row.InstallationID, row.RepoOwner, row.RepoName, row.PrNumber,
+			row.SnapshotFetchedAt.Time,
+			row.SnapshotFetchedAt.Valid &&
+				row.SnapshotHeadSha != "" &&
+				row.SnapshotHeadSha == row.HeadSha,
+		)
+	}
 }
 
 func (h *Handler) EditIssueWakeupInstruction(w http.ResponseWriter, r *http.Request) {
@@ -397,8 +479,9 @@ func (h *Handler) DeleteIssueWakeup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// CheckInIssueWakeup ends a scheduled check silently: the calling run, which
-// the rule itself started, records a note instead of posting a comment.
+// CheckInIssueWakeup ends a scheduled check or repeating raw-event wakeup run
+// silently: the calling run, which the rule itself started, records a note
+// instead of posting a comment.
 func (h *Handler) CheckInIssueWakeup(w http.ResponseWriter, r *http.Request) {
 	issue, ok := h.loadIssueForUser(w, r, chi.URLParam(r, "id"))
 	if !ok {

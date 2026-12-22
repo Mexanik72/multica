@@ -46,7 +46,7 @@ Step-by-step guides:
 
 1. Multica resolves the Bot to its workspace and agent.
 2. In a group or channel, Multica checks the platform's addressing rules; DMs need no mention.
-3. Multica verifies the sender's account binding and workspace membership.
+3. Multica checks the sender's account binding, workspace membership, and permission to run the agent.
 4. The message joins an [agent chat](/chat) session, and a run is created.
 5. The agent's reply goes back to the original DM or thread.
 
@@ -92,7 +92,7 @@ Account binding only confirms who the sender is. Other members on the chat platf
 
 ## Manage connections
 
-Workspace owners and admins can connect or disconnect Bots; for Feishu/Lark, DingTalk, and WeChat, the agent's owner can also connect and disconnect its Bots. Regular members can view connected integrations and use the agents they have access to.
+Workspace owners and admins can connect or disconnect Bots; for Feishu/Lark, Slack, DingTalk, and WeChat, the agent's owner can also connect and disconnect its Bots. Regular members can view connected integrations and use the agents they have access to.
 
 After disconnecting, the Bot stops receiving new messages. Existing Multica conversations and run records are kept.
 

@@ -55,7 +55,7 @@ func (h *Handler) SetAgentMcpToolAccess(w http.ResponseWriter, r *http.Request) 
 		}
 		body.Tools = nil
 	case "selected":
-		if mcpTransportOf(server.Config) != "http" {
+		if h.workspaceMcpServerTransport(server) != "http" {
 			writeError(w, http.StatusBadRequest, "tool restrictions require a Streamable HTTP server")
 			return
 		}
@@ -92,12 +92,17 @@ func workspaceMCPRuntimeSupported(runtime db.AgentRuntime) bool {
 	return runtime.Provider == "hermes" && runtime.RuntimeMode == "local" && !runtime.ProfileID.Valid
 }
 
-func splitWorkspaceMCPBindings(bound []db.ListEnabledAgentMcpServersRow, runtime db.AgentRuntime, capable bool, configs ...json.RawMessage) ([]WorkspaceMcpBinding, []protocol.RestrictedWorkspaceMCP, error) {
+type workspaceMCPAssignment struct {
+	WorkspaceMcpBinding
+	allowedTools []string
+}
+
+func splitWorkspaceMCPBindings(bound []workspaceMCPAssignment, runtime db.AgentRuntime, capable bool, configs ...json.RawMessage) ([]WorkspaceMcpBinding, []protocol.RestrictedWorkspaceMCP, error) {
 	bindings := make([]WorkspaceMcpBinding, 0, len(bound))
 	var restricted []protocol.RestrictedWorkspaceMCP
 	for _, server := range bound {
-		if server.AllowedTools == nil {
-			bindings = append(bindings, WorkspaceMcpBinding{Name: server.Name, Config: server.Config})
+		if server.allowedTools == nil {
+			bindings = append(bindings, server.WorkspaceMcpBinding)
 			continue
 		}
 		if !workspaceMCPRuntimeSupported(runtime) || mcpTransportOf(server.Config) != "http" {
@@ -106,7 +111,7 @@ func splitWorkspaceMCPBindings(bound []db.ListEnabledAgentMcpServersRow, runtime
 		if !capable {
 			return nil, nil, fmt.Errorf("update the Multica daemon to run with restricted MCP server %q", server.Name)
 		}
-		restricted = append(restricted, protocol.RestrictedWorkspaceMCP{Name: server.Name, Config: server.Config, Tools: server.AllowedTools})
+		restricted = append(restricted, protocol.RestrictedWorkspaceMCP{Name: server.Name, Config: server.Config, Tools: server.allowedTools})
 	}
 	if len(restricted) == 0 {
 		return bindings, nil, nil

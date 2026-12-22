@@ -12,7 +12,7 @@ import (
 )
 
 const SystemRuleBlockersDone = "blockers_done"
-const BlockersDoneInstruction = "All tasks this issue was waiting for have ended or were removed from its dependencies. The trigger facts list their statuses. Check cancelled or deleted work before continuing. Start the current assignee's work, using the current project workflow step when present. The platform has not changed this issue's status; if it is blocked, check whether any external wait still applies."
+const BlockersDoneInstruction = "All issues this issue was waiting for have ended or were removed from its dependencies. The trigger facts list their statuses. Check cancelled or deleted work before continuing. Start the current assignee's work, using the current project workflow step when present. The platform has not changed this issue's status; if it is blocked, check whether any external wait still applies."
 
 // Ordinary admission consumes the release in the task's insert transaction.
 // Its completion before the scheduler's next pass must not create another run.
@@ -27,12 +27,21 @@ func (s *TaskService) createIssueTaskWithBlockerRelease(ctx context.Context, ori
 		if err != nil {
 			return err
 		}
-		if err = q.AcknowledgeIssueBlockerRelease(ctx, task.ID); err != nil {
-			return fmt.Errorf("acknowledge blocker release: %w", err)
-		}
-		return nil
+		return acknowledgeIssueBlockerRelease(ctx, q, origin, task.ID)
 	})
 	return task, err
+}
+
+// acknowledgeIssueBlockerRelease consumes the release inside a caller-owned
+// insert transaction, such as an accepted comment write.
+func acknowledgeIssueBlockerRelease(ctx context.Context, q *db.Queries, origin RunOrigin, taskID pgtype.UUID) error {
+	if origin == OriginNamed {
+		return nil
+	}
+	if err := q.AcknowledgeIssueBlockerRelease(ctx, taskID); err != nil {
+		return fmt.Errorf("acknowledge blocker release: %w", err)
+	}
+	return nil
 }
 
 func systemWakeupInstruction(w db.IssueWakeup, settings []byte) string {
@@ -127,7 +136,7 @@ func systemInboxType(w db.IssueWakeup) string {
 }
 func systemTriggerSummary(w db.IssueWakeup) string {
 	if w.SystemRule.String == SystemRuleBlockersDone {
-		return "Wakeup: waiting tasks ended"
+		return "Wakeup: blockers ended"
 	}
 	return "Wakeup: sub-issues closed"
 }

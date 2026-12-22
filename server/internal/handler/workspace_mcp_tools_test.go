@@ -61,16 +61,30 @@ func TestClaimRestrictedWorkspaceMCP(t *testing.T) {
 		provider   string
 		capability string
 		ownConfig  string
+		sealed     bool
 		reject     bool
 		message    string
 	}{
 		{name: "unsupported Codex runtime", provider: "codex", capability: protocol.DaemonCapabilityHermesWorkspaceMCPToolsV1, reject: true, message: "requires a local built-in Hermes runtime"},
 		{name: "capable Hermes daemon", provider: "hermes", capability: protocol.DaemonCapabilityHermesWorkspaceMCPToolsV1},
+		{name: "capable Hermes daemon with sealed config", provider: "hermes", capability: protocol.DaemonCapabilityHermesWorkspaceMCPToolsV1, sealed: true},
 		{name: "Codex-only daemon for Hermes", provider: "hermes", capability: "workspace-mcp-tools-v1", reject: true, message: "update the Multica daemon"},
 		{name: "agent name collision", provider: "hermes", capability: protocol.DaemonCapabilityHermesWorkspaceMCPToolsV1, ownConfig: `{"mcp":{"shared":{"command":"other"}}}`, reject: true, message: "conflicts"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := createWorkspaceMcpServerForTest(t, "shared", workspaceMcpTestEntry)
+			var server string
+			if tc.sealed {
+				enableAgentSecretsForTest(t, 0x31)
+				code, created, body := createWorkspaceMcpServerViaAPI(t, WorkspaceMcpServerRequest{
+					Name: "shared", Config: json.RawMessage(workspaceMcpTestEntry),
+				}, nil)
+				if code != http.StatusCreated {
+					t.Fatalf("create sealed MCP server: %d %s", code, body)
+				}
+				server = created.ID
+			} else {
+				server = createWorkspaceMcpServerForTest(t, "shared", workspaceMcpTestEntry)
+			}
 			runtime := dbfx.Runtime(t, tc.provider, testutil.Cols{
 				"runtime_mode": "local", "provider": tc.provider,
 			})
@@ -110,12 +124,20 @@ func TestClaimRestrictedWorkspaceMCP(t *testing.T) {
 				payload.RestrictedWorkspaceMCP[0].Tools == nil || len(payload.RestrictedWorkspaceMCP[0].Tools) != 0 {
 				t.Fatal("expected an empty allowlist on the protected daemon field")
 			}
+			assertJSONEqual(t, payload.RestrictedWorkspaceMCP[0].Config, workspaceMcpTestEntry)
 		})
 	}
 }
 
 func TestAssignedWorkspaceMCPProbeKeepsConfigOnDaemonPath(t *testing.T) {
-	serverID := createWorkspaceMcpServerForTest(t, "probe-policy", workspaceMcpTestEntry)
+	enableAgentSecretsForTest(t, 0x32)
+	code, created, body := createWorkspaceMcpServerViaAPI(t, WorkspaceMcpServerRequest{
+		Name: "probe-policy", Config: json.RawMessage(workspaceMcpTestEntry),
+	}, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("create sealed MCP server: %d %s", code, body)
+	}
+	serverID := created.ID
 	runtimeID := dbfx.Runtime(t, "probe-hermes", testutil.Cols{
 		"runtime_mode": "local", "provider": "hermes", "daemon_id": "probe-daemon",
 		"metadata": testutil.Raw(`'{"capabilities":["hermes-workspace-mcp-tools-v1"]}'::jsonb`),

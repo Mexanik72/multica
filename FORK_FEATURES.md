@@ -4,7 +4,7 @@
 
 ## База upstream
 
-База `fork/main` — [`b0671d9f7`](https://github.com/multica-ai/multica/commit/b0671d9f7d2402d2bd5db53503cf216fa99d4bd1) из `upstream/main`. Со времени выхода `v0.13.0` в upstream добавили [941 коммит](https://github.com/multica-ai/multica/compare/35b54a3742bb51bdf5ffa688655367ec98044862...b0671d9f7d2402d2bd5db53503cf216fa99d4bd1). Обновление включает релиз `0.17.1` и более поздние изменения основной ветки.
+База `fork/main` — [`c3bef7f6c`](https://github.com/multica-ai/multica/commit/c3bef7f6cad845a809efbdc22c5dd688d44eb4f8) из `upstream/main`. Со времени выхода `v0.13.0` в upstream добавили [942 коммита](https://github.com/multica-ai/multica/compare/35b54a3742bb51bdf5ffa688655367ec98044862...c3bef7f6cad845a809efbdc22c5dd688d44eb4f8). Обновление включает релиз `0.17.1` и более поздние изменения основной ветки.
 
 - Для внешних клиентов в upstream появился [встроенный MCP-сервер](apps/docs/content/docs/multica-mcp.mdx) с OAuth 2.1, выбором рабочего пространства и прав на чтение или запись. Для подключения к `/w/<workspace-slug>/mcp` отдельный контейнер не нужен. Управление доступом Hermes к отдельным инструментам по-прежнему поддерживает форк.
 - Workspace Docs включены по умолчанию. Для одновременного редактирования на self-hosted сервере нужны `COLLAB_SECRET` и профиль Compose `collab`. [Настройка](docker-compose.selfhost.yml)

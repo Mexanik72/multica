@@ -1,3 +1,4 @@
+import { useConfigStore } from "@multica/core/config";
 import type { Skill, SkillSummary } from "@multica/core/types";
 
 /**
@@ -7,7 +8,7 @@ import type { Skill, SkillSummary } from "@multica/core/types";
  * `{ type: "manual" }` for them to keep the consumer code uniform.
  */
 export type OriginInfo = {
-  type: "runtime_local" | "clawhub" | "skills_sh" | "github" | "manual";
+  type: "runtime_local" | "clawhub" | "skills_sh" | "github" | "skill_hub" | "manual";
   provider?: string;
   runtime_id?: string;
   source_path?: string;
@@ -18,6 +19,8 @@ export type OriginInfo = {
   path?: string;
   skill?: string;
   slug?: string;
+  package_id?: string;
+  package_name?: string;
 };
 
 export function readOrigin(skill: SkillSummary): OriginInfo {
@@ -28,6 +31,14 @@ export function readOrigin(skill: SkillSummary): OriginInfo {
   if (raw?.type === "clawhub") return raw;
   if (raw?.type === "skills_sh") return raw;
   if (raw?.type === "github") return raw;
+  if (raw?.type === "skill_hub") {
+    return {
+      type: raw.type,
+      source_url: typeof raw.source_url === "string" ? raw.source_url : undefined,
+      package_id: typeof raw.package_id === "string" ? raw.package_id : undefined,
+      package_name: typeof raw.package_name === "string" ? raw.package_name : undefined,
+    };
+  }
   return { type: "manual" };
 }
 
@@ -39,7 +50,7 @@ export function readOrigin(skill: SkillSummary): OriginInfo {
  */
 export function isRefreshableOrigin(origin: OriginInfo): boolean {
   return (
-    (origin.type === "github" || origin.type === "skills_sh" || origin.type === "clawhub") &&
+    (origin.type === "github" || origin.type === "skills_sh" || origin.type === "clawhub" || origin.type === "skill_hub") &&
     typeof origin.source_url === "string" &&
     origin.source_url.length > 0
   );
@@ -55,28 +66,39 @@ const ORIGIN_SOURCE_HOSTS: Partial<Record<OriginInfo["type"], readonly string[]>
   clawhub: ["clawhub.ai", "www.clawhub.ai"],
 };
 
-/**
- * The origin's `source_url` validated for use as a link destination, or null.
- *
- * `origin` is persisted JSONB that anyone able to update the skill can write
- * verbatim (`PATCH /api/skills/:id` does not validate `config`), so before a
- * value becomes an `href` it must survive being treated as a destination:
- * http(s) only, and the host must match the declared origin type. Everything
- * else — manual/runtime_local origins, missing or malformed URLs, `data:` and
- * other schemes, host/type mismatches — returns null so callers fall back to
- * plain text.
- *
- * Deliberately stricter than `isRefreshableOrigin`: the server's refresh path
- * re-validates provenance itself and also accepts scheme-less values (e.g. a
- * bare ClawHub slug), which are refreshable but meaningless as an `href`.
- */
-export function originSourceUrl(origin: OriginInfo | null): string | null {
+export function isSkillHubLink(raw: string, hubUrl: string): boolean {
+  if (!hubUrl) return false;
+  try {
+    const link = new URL(raw);
+    return (
+      link.protocol === "https:" &&
+      !link.username &&
+      !link.password &&
+      link.origin === new URL(hubUrl).origin
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function useOriginSourceUrl(origin: OriginInfo | null): string | null {
+  const hubUrl = useConfigStore((state) => state.skillHubUrl);
+  return originSourceUrl(origin, hubUrl);
+}
+
+// Persisted provenance is editable. Validate the link before it becomes an
+// href, using the configured HTTPS origin for Harness Hub.
+export function originSourceUrl(origin: OriginInfo | null, hubUrl = ""): string | null {
   if (!origin) return null;
-  const hosts = ORIGIN_SOURCE_HOSTS[origin.type];
-  if (!hosts) return null;
+
   if (typeof origin.source_url !== "string" || origin.source_url.length === 0) {
     return null;
   }
+  if (origin.type === "skill_hub") {
+    return isSkillHubLink(origin.source_url, hubUrl) ? origin.source_url : null;
+  }
+  const hosts = ORIGIN_SOURCE_HOSTS[origin.type];
+  if (!hosts) return null;
   let parsed: URL;
   try {
     parsed = new URL(origin.source_url);

@@ -253,6 +253,9 @@ collab 只能執行單一執行個體：每份開啟的文件狀態都存放在�
 | 自託管 Git | `MULTICA_VCS_SECRET_KEY` | [Git 連線](/vcs-integration)和 Webhook 使用的 32 位元組金鑰，以 Base64 編碼（`openssl rand -base64 32`）。缺少有效金鑰時，整合項目仍可顯示，但**連線**按鈕無法使用。 |
 | 金鑰輪換 | `MULTICA_<NAME>_SECRET_KEY_PREVIOUS` | 可選的舊版 base64 編碼 32 位元組金鑰，用於不停機輪換 `MULTICA_<NAME>_SECRET_KEY`（支援 `LARK`、`SLACK`、`DINGTALK`、`WECOM`、`WEIXIN`、`TELEGRAM`、`VCS`）。服務端使用新金鑰加密，並同時解密新舊兩把金鑰的密文 |
 | 主題商店 | `MULTICA_THEME_REGISTRY_URL` | 主題來源 `index.json` 的完整 HTTP 或 HTTPS 網址。留空使用官方來源，網址格式無效會關閉商店。見 [主題與外觀](/themes#自託管) |
+| Harness Hub | `MULTICA_SKILL_HUB_URL` | 匯入視窗中顯示的目錄 HTTPS 網址。設定兩個網址後啟用。 |
+| Harness Hub | `MULTICA_SKILL_HUB_DOWNLOAD_BASE_URL` | 取得資訊清單與下載檔案的 HTTPS 基底網址，包含 `/api` 等 API 前綴。 |
+| Harness Hub | `MULTICA_SKILL_HUB_TOKEN` | 選用的 Bearer 權杖，僅供伺服器使用。 |
 
 如需在不中斷已有連線的情況下輪換整合金鑰，先將新金鑰寫入 `MULTICA_<NAME>_SECRET_KEY`、舊金鑰寫入 `MULTICA_<NAME>_SECRET_KEY_PREVIOUS` 並部署，隨後執行 `server/cmd/rekey_secrets` 重新加密存量資料（步驟見 `server/cmd/rekey_secrets/README.md`），待校驗命令以退出碼 0 完成後再移除 `*_PREVIOUS`。
 

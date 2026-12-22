@@ -20,12 +20,13 @@ import (
 // errSkillNotRefreshable marks a skill whose stored provenance cannot be
 // re-fetched: manual skills, archive uploads (no origin), runtime-local
 // copies, or a hand-edited origin whose source_url no longer matches its type.
-var errSkillNotRefreshable = errors.New("this skill was not imported from a refreshable source (GitHub, skills.sh, or ClawHub)")
+var errSkillNotRefreshable = errors.New("this skill was not imported from a refreshable source (GitHub, Skills.sh, ClawHub, or Harness Hub)")
 
 // skillOriginRef is the minimal provenance needed to re-run an import.
 type skillOriginRef struct {
 	Type      string
 	SourceURL string
+	skillHubOrigin
 }
 
 // parseSkillOrigin extracts config.origin.{type,source_url} from a skill's
@@ -38,6 +39,7 @@ func parseSkillOrigin(config []byte) (skillOriginRef, bool) {
 		Origin struct {
 			Type      string `json:"type"`
 			SourceURL string `json:"source_url"`
+			skillHubOrigin
 		} `json:"origin"`
 	}
 	if err := json.Unmarshal(config, &decoded); err != nil {
@@ -47,8 +49,9 @@ func parseSkillOrigin(config []byte) (skillOriginRef, bool) {
 		return skillOriginRef{}, false
 	}
 	return skillOriginRef{
-		Type:      decoded.Origin.Type,
-		SourceURL: strings.TrimSpace(decoded.Origin.SourceURL),
+		Type:           decoded.Origin.Type,
+		SourceURL:      strings.TrimSpace(decoded.Origin.SourceURL),
+		skillHubOrigin: decoded.Origin.skillHubOrigin,
 	}, true
 }
 
@@ -74,6 +77,17 @@ func refreshableOriginSource(originType string) (importSource, bool) {
 // not resolve to the origin's own source (hand-edited config) all return
 // errSkillNotRefreshable without contacting the upstream.
 func fetchImportedSkillFromOrigin(ctx context.Context, httpClient *http.Client, origin skillOriginRef) (*importedSkill, error) {
+	if origin.Type == skillHubOriginType {
+		hub := skillHubFromEnv()
+		if _, _, isPackage, err := hub.resolve(origin.SourceURL); err != nil || isPackage || origin.PackageID != "" {
+			return nil, errSkillNotRefreshable
+		}
+		bundle, err := hub.fetch(ctx, httpClient, origin.SourceURL, "")
+		if err != nil {
+			return nil, err
+		}
+		return bundle.skills[0], nil
+	}
 	expected, ok := refreshableOriginSource(origin.Type)
 	if !ok || origin.SourceURL == "" {
 		return nil, errSkillNotRefreshable
@@ -146,6 +160,11 @@ func (h *Handler) RefreshSkill(w http.ResponseWriter, r *http.Request) {
 	origin, ok := parseSkillOrigin(skill.Config)
 	if !ok {
 		writeError(w, http.StatusUnprocessableEntity, errSkillNotRefreshable.Error())
+		return
+	}
+
+	if origin.Type == skillHubOriginType && origin.PackageID != "" {
+		h.refreshSkillHubPackage(w, r, member, skill, origin)
 		return
 	}
 

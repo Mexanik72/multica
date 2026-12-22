@@ -4884,7 +4884,9 @@ export class ApiClient {
       method: "POST",
       body: JSON.stringify({ url }),
     });
-    const result = parseWithFallback(raw, SkillHubImportSchema.nullable(), null, {
+    const result = parseWithFallback<
+      { package_name: string; skills: { id: string; name: string }[] } | { skill: Skill } | null
+    >(raw, SkillHubImportSchema, null, {
       endpoint: `POST ${endpoint}`,
     });
     if (!result) throw new Error("Invalid Harness Hub import response");

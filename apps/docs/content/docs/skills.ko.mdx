@@ -26,7 +26,7 @@ import { SkillDemo } from "@/components/demos/skill-demo";
 |---|---|
 | **직접 만들기** | 빈 `SKILL.md`에서 작성합니다. |
 | **로컬에서 가져오기** | `SKILL.md`가 있는 폴더, 또는 이 컴퓨터의 `.skill` / `.zip` 아카이브를 선택합니다. |
-| **URL에서 가져오기** | GitHub, ClawHub, Skills.sh에 게시된 스킬을 가져옵니다. |
+| **URL에서 가져오기** | GitHub, ClawHub, Skills.sh에 게시된 스킬을 가져옵니다. [Harness Hub](#importing-from-harness-hub)를 설정하면 패키지도 가져올 수 있습니다. |
 | **런타임에서 복사** | 연결된 컴퓨터의 스킬을 스캔하고 선택한 내용을 워크스페이스로 복사합니다. |
 
 런타임에서 복사되는 내용은 그 시점의 파일 스냅샷입니다. 이후 로컬 파일이 바뀌어도 워크스페이스 버전은 자동으로 업데이트되지 않습니다. 다시 가져오거나 Multica에서 수정해야 합니다.
@@ -57,6 +57,20 @@ multica skill refresh <skill-id>
 스킬의 생성자와 워크스페이스 `owner`, `admin`이 소스에서 업데이트할 수 있습니다. 수동으로 만들었거나, 압축 파일에서 가져왔거나, 런타임에서 복사한 스킬은 호스팅된 소스가 없어 이 방법으로 업데이트할 수 없습니다. 다시 가져오세요.
 
 여러 스킬을 한 번에 업데이트하려면 스킬 목록에서 선택한 뒤 선택 도구 모음의 **업데이트**를 사용하세요. 호스팅된 소스가 있는 선택된 스킬은 모두 소스에서 다시 다운로드되며, 소스가 없는 스킬은 건너뜁니다.
+
+## Harness Hub에서 가져오기 [#importing-from-harness-hub]
+
+**URL에서 가져오기**에서 Harness Hub를 열고 스킬 또는 패키지 링크를 붙여 넣으세요. 패키지 전체가 한 트랜잭션으로 설치됩니다. 네이티브 플러그인은 런타임에서 설치하세요.
+
+패키지에 포함된 스킬 하나에서 **소스에서 업데이트**를 선택하면 전체 패키지가 업데이트됩니다. 각 스킬의 고정 ID로 에이전트 할당과 라벨을 유지하고 로컬 수정 사항을 덮어씁니다. 새 스킬은 추가되고 패키지에서 빠진 스킬도 워크스페이스에 남습니다.
+
+셀프 호스팅 환경에서는 서버에 두 HTTPS URL을 설정하세요. API에서 인증을 요구할 때만 토큰을 추가하세요.
+
+```dotenv
+MULTICA_SKILL_HUB_URL=https://hub.example.com/catalog
+MULTICA_SKILL_HUB_DOWNLOAD_BASE_URL=https://hub.example.com/api
+# MULTICA_SKILL_HUB_TOKEN=
+```
 
 ## 스킬 내용
 

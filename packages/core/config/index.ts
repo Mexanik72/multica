@@ -65,6 +65,8 @@ interface ConfigState {
   // servers and off when the operator turned it off: no Browse entry, no
   // store requests.
   themeStoreEnabled: boolean;
+  skillHubUrl: string;
+  setSkillHubUrl: (url?: string) => void;
   setConfigStatus: (status: AppConfigLoadStatus) => void;
   setCdnConfig: (config: { cdnDomain: string; cdnSigned?: boolean }) => void;
   setAttachmentPublicUrl: (url?: string) => void;
@@ -116,6 +118,8 @@ export const configStore = createStore<ConfigState>((set) => ({
   issueAutoTitleLlmEnabled: false,
   commentDeleteKeepRepliesSupported: false,
   themeStoreEnabled: false,
+  skillHubUrl: "",
+  setSkillHubUrl: (url = "") => set({ skillHubUrl: url }),
   setConfigStatus: (configStatus) => set({ configStatus }),
   setCdnConfig: ({ cdnDomain, cdnSigned = false }) => set({ cdnDomain, cdnSigned }),
   setAttachmentPublicUrl: (url = "") => set({ attachmentPublicUrl: url }),

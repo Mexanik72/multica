@@ -256,6 +256,9 @@ Run exactly one collab instance: each open doc lives in that process's memory. K
 | Self-hosted Git | `MULTICA_VCS_SECRET_KEY` | Base64-encoded 32-byte key (`openssl rand -base64 32`) for [Git connections](/vcs-integration) and webhooks. Without a valid key, the integration can appear with **Connect** disabled. |
 | Key rotation | `MULTICA_<NAME>_SECRET_KEY_PREVIOUS` | Optional previous base64-encoded 32-byte key for zero-downtime rotation of `MULTICA_<NAME>_SECRET_KEY` (`LARK`, `SLACK`, `DINGTALK`, `WECOM`, `WEIXIN`, `TELEGRAM`, `VCS`). Servers seal with the current key and open values sealed under either key |
 | Theme store | `MULTICA_THEME_REGISTRY_URL` | Absolute HTTP or HTTPS URL of the registry’s `index.json`. Leave empty for the official registry. An invalid URL disables the store. See [Themes and appearance](/themes#self-hosting) |
+| Harness Hub | `MULTICA_SKILL_HUB_URL` | HTTPS catalog URL shown in the import dialog. Set both URLs to enable imports. |
+| Harness Hub | `MULTICA_SKILL_HUB_DOWNLOAD_BASE_URL` | HTTPS base URL for manifests and downloads, including the API prefix such as `/api`. |
+| Harness Hub | `MULTICA_SKILL_HUB_TOKEN` | Optional bearer token used only by the backend to contact the hub. |
 
 To rotate an integration key without breaking stored connections, deploy the new key in `MULTICA_<NAME>_SECRET_KEY` with the retiring key in `MULTICA_<NAME>_SECRET_KEY_PREVIOUS`, re-seal stored rows using `server/cmd/rekey_secrets` (see `server/cmd/rekey_secrets/README.md`), and remove `*_PREVIOUS` after the verification run exits 0.
 

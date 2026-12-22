@@ -2966,6 +2966,18 @@ describe("ApiClient startMikaOnboarding", () => {
   });
 });
 
+describe("ApiClient Harness Hub import response schema", () => {
+  it("rejects a malformed package result without returning a successful import", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
+      package_name: "Example",
+      skills: [{ id: "", name: "missing-id" }],
+    })));
+    await expect(
+      new ApiClient("https://api.example.test").importSkillHub("https://hub.example/packages/example"),
+    ).rejects.toThrow("Invalid Harness Hub import response");
+  });
+});
+
 describe("ApiClient refreshSkill response schema", () => {
   const validSkill = {
     id: "skill-1",

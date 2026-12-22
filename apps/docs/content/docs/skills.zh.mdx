@@ -26,7 +26,7 @@ Skill 是工作区中可以复用的一组工作方法。它以 `SKILL.md` 为�
 |---|---|
 | **手动创建** | 从空白的 `SKILL.md` 开始编写。 |
 | **从本地导入** | 选择包含 `SKILL.md` 的文件夹，或这台电脑上的 `.skill` / `.zip` 压缩包。 |
-| **从 URL 导入** | 从 GitHub、ClawHub 或 Skills.sh 导入已经发布的 skill。 |
+| **从 URL 导入** | 从 GitHub、ClawHub 或 Skills.sh 导入已经发布的 skill。 配置 [Harness Hub](#importing-from-harness-hub) 后还可导入软件包。 |
 | **从运行时复制** | 扫描连接电脑上的 skill，并把选中的内容复制到工作区。 |
 
 从运行时复制的是当时的文件快照。之后本地文件发生变化，不会自动更新工作区中的版本；需要重新导入或在 Multica 中编辑。
@@ -57,6 +57,20 @@ Skill 会从来源重新下载并就地替换：
 Skill 的创建者以及工作区 `owner`、`admin` 都可以从来源更新。手动创建、从压缩包导入或从运行时复制的 skill 没有托管来源，不能这样更新，只能重新导入。
 
 要一次更新多个 skill，在列表中选中它们，然后在选择工具栏中点击**更新**。所有选中的、有托管来源的 skill 都会从来源重新下载；没有托管来源的会被跳过。
+
+## 从 Harness Hub 导入 [#importing-from-harness-hub]
+
+在**从 URL 导入**窗口打开 Harness Hub，复制单个 skill 或软件包的链接并粘贴到输入框。Multica 在同一事务中安装整个软件包。原生插件需要在运行时中安装。
+
+对包内任意 skill 选择**从源更新**即可更新整个软件包。系统通过固定 ID 匹配各个 skill，保留智能体分配和标签，并覆盖本地修改。新增的 skill 会自动安装，从包中移除的 skill 仍会保留在工作区。
+
+自托管时，请在服务器上设置两个 HTTPS 地址。仅在 API 要求身份验证时设置令牌。
+
+```dotenv
+MULTICA_SKILL_HUB_URL=https://hub.example.com/catalog
+MULTICA_SKILL_HUB_DOWNLOAD_BASE_URL=https://hub.example.com/api
+# MULTICA_SKILL_HUB_TOKEN=
+```
 
 ## Skill 的内容
 

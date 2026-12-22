@@ -24,7 +24,7 @@ import { ObjectPanelSection, ObjectProperty } from "../../layout/object-page";
 import { LabelChip } from "../../labels/label-chip";
 import { LabelPicker } from "../../issues/components/pickers/label-picker";
 import { useT, useTimeAgo } from "../../i18n";
-import { originSourceUrl, totalFileCount, type OriginInfo } from "../lib/origin";
+import { useOriginSourceUrl, totalFileCount, type OriginInfo } from "../lib/origin";
 import { SkillAccessSection } from "./skill-access-section";
 
 function ReadOnlySkillLabels({ skillId }: { skillId: string }) {
@@ -54,6 +54,7 @@ function useOriginLabel(origin: OriginInfo, runtime: AgentRuntime | null) {
   if (origin.type === "clawhub") return t(($) => $.detail.subline.origin_clawhub);
   if (origin.type === "skills_sh") return t(($) => $.detail.subline.origin_skills_sh);
   if (origin.type === "github") return t(($) => $.detail.subline.origin_github);
+  if (origin.type === "skill_hub") return origin.package_name || t(($) => $.table.source_skill_hub);
   return t(($) => $.detail.subline.origin_workspace);
 }
 
@@ -65,7 +66,7 @@ function SourceValue({
   runtime: AgentRuntime | null;
 }) {
   const label = useOriginLabel(origin, runtime);
-  const sourceUrl = originSourceUrl(origin);
+  const sourceUrl = useOriginSourceUrl(origin);
   // Same three-way split as the list's Source column: runtime, created here,
   // imported.
   const Icon =

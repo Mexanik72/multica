@@ -22,6 +22,23 @@ describe("originSourceUrl", () => {
     ).toBe("https://clawhub.ai/owner/slug");
   });
 
+  it("links Harness Hub skills only on the configured HTTPS origin", () => {
+    const hub = "https://hub.example.com:8443/catalog";
+    const source_url = "https://hub.example.com:8443/packages/example";
+    const origin: OriginInfo = { type: "skill_hub", source_url };
+    expect(originSourceUrl(origin, hub)).toBe(source_url);
+    expect(originSourceUrl(origin)).toBeNull();
+    for (const url of [
+      "https://hub.example.com/packages/example",
+      "https://hub.example.com.other.example:8443/packages/example",
+      "https://user@hub.example.com:8443/packages/example",
+      "http://hub.example.com:8443/packages/example",
+      "invalid",
+    ]) {
+      expect(originSourceUrl({ ...origin, source_url: url }, hub)).toBeNull();
+    }
+  });
+
   it("accepts http and www variants, matching the server allowlist", () => {
     expect(originSourceUrl(github("http://www.github.com/a/b"))).toBe(
       "http://www.github.com/a/b",

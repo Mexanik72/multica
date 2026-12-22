@@ -57,6 +57,7 @@ const ORIGIN_TYPES: SkillOriginType[] = [
   "clawhub",
   "skills_sh",
   "github",
+  "skill_hub",
 ];
 
 function originIcon(type: SkillOriginType) {
@@ -127,6 +128,7 @@ export function SkillFilterMenu({
     clawhub: t(($) => $.table.source_clawhub),
     skills_sh: t(($) => $.table.source_skills_sh),
     github: t(($) => $.table.source_github),
+    skill_hub: t(($) => $.table.source_skill_hub),
   };
 
   const dimensionCount = (n: number) =>

@@ -55,7 +55,7 @@ import {
 import { canEditSkill } from "../hooks/use-can-edit-skill";
 import { SkillsIntro } from "./skills-intro";
 import { SkillRestrictedMarker } from "./skill-restricted-marker";
-import { originSourceUrl, readOrigin } from "../lib/origin";
+import { useOriginSourceUrl, readOrigin } from "../lib/origin";
 import {
   matchesSkillSearch,
   rowMatchesFilters,
@@ -197,11 +197,14 @@ function SourceCell({
   } else if (origin.type === "github") {
     icon = <Download className="h-3 w-3 shrink-0" />;
     label = t(($) => $.table.source_github);
+  } else if (origin.type === "skill_hub") {
+    icon = <Download className="h-3 w-3 shrink-0" />;
+    label = origin.package_name || t(($) => $.table.source_skill_hub);
   }
 
   // Imported skills link to their upstream page; the anchor must not bubble
   // its click OR auxclick into the row's whole-row navigation.
-  const sourceUrl = originSourceUrl(origin);
+  const sourceUrl = useOriginSourceUrl(origin);
 
   return (
     <>

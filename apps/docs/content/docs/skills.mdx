@@ -26,7 +26,7 @@ On the workspace **Skills** page, choose "New skill". Four options are available
 |---|---|
 | **Create manually** | Start writing from a blank `SKILL.md`. |
 | **Import from local** | Pick a folder that contains `SKILL.md`, or a `.skill` / `.zip` archive on this computer. |
-| **Import from URL** | Import a published skill from GitHub, ClawHub, or Skills.sh. |
+| **Import from URL** | Import a published skill from GitHub, ClawHub, or Skills.sh. When configured, [Harness Hub](#importing-from-harness-hub) also supports packages. |
 | **Copy from a runtime** | Scan skills on a connected computer and copy the selected ones into the workspace. |
 
 Copying from a runtime takes a snapshot of the files at that moment. Later changes to the local files do not update the workspace version automatically; re-import or edit in Multica.
@@ -43,7 +43,7 @@ For URL imports, `HTTPS://` and `https://` are equivalent. Repository, branch an
 
 ## Updating an imported skill
 
-A skill imported from GitHub, ClawHub, or Skills.sh keeps a reference to its source. To pull the latest version, use **Update** on the skill page (or "Update from source" in the list's row menu), or the CLI:
+A skill imported from GitHub, ClawHub, Skills.sh, or Harness Hub keeps a reference to its source. To pull the latest version, use **Update** on the skill page (or "Update from source" in the list's row menu), or the CLI:
 
 ```bash
 multica skill refresh <skill-id>
@@ -57,6 +57,46 @@ The skill is re-downloaded from its source and replaced in place:
 The skill's creator and workspace `owner`s / `admin`s can update from source. Skills created manually, imported from an archive file, or copied from a runtime have no hosted source and can't be updated this way; re-import them instead.
 
 To update several skills at once, select them in the skills list and pick **Update** in the selection toolbar. Every selected skill with a hosted source is re-downloaded from its source; skills without one are skipped.
+
+## Importing from Harness Hub
+
+Self-hosted deployments can configure Harness Hub as a catalog for individual skills and skill packages. In **New skill → Import from URL**, open the hub, copy the link to a skill or package page, and paste it into the same URL field. Package import installs the listed skills in one transaction.
+
+Select **Update from source** on any member of a package to update the whole package. Updates match skills by stable member ID, preserve agent assignments and labels, and install newly listed skills. Updating overwrites local edits to each matching skill. Skills that disappeared from the manifest remain in the workspace. Workspace owners and admins can refresh the package, and members can refresh it when they created the skills being updated.
+
+Configure both HTTPS URLs on the Multica backend.
+
+```dotenv
+MULTICA_SKILL_HUB_URL=https://hub.example.com/catalog
+MULTICA_SKILL_HUB_DOWNLOAD_BASE_URL=https://hub.example.com/api
+```
+
+If the API requires bearer authentication, set `MULTICA_SKILL_HUB_TOKEN` on the backend. The catalog URL identifies the origin of links users can paste. The download base identifies the API, which may use a separate HTTPS origin. The API must respond directly without redirects.
+
+| Page link copied by the user | API request from Multica | Successful response |
+|---|---|---|
+| `/skills/<slug>` or `/skills/<collection>/<slug>` | `GET <api-base>/skills/<slug>/download` (including any collection segments) | `200 OK`, `application/zip` |
+| `/packages/<slug>` | `GET <api-base>/packages/<slug>` | `200 OK`, `application/json` |
+
+Use stable page URLs. Path segments and IDs begin with a lowercase ASCII letter or digit and may additionally contain hyphens and underscores, up to 128 characters. Page URLs omit query strings and fragments. Each ZIP contains one `SKILL.md` in the root or a single wrapper directory and the supporting text files. Set `name` and `description` in the file's YAML frontmatter. Use unique skill names within a package.
+
+### Package manifest
+
+```json
+{
+  "id": "superpowers",
+  "name": "Superpowers",
+  "version": "1.2.0",
+  "skills": [
+    { "id": "brainstorming", "download_url": "/api/skills/superpowers/brainstorming/download" },
+    { "id": "writing-plans", "download_url": "/api/skills/superpowers/writing-plans/download" }
+  ]
+}
+```
+
+Keep the package ID and each member ID stable across versions. Each `download_url` is an absolute HTTPS URL or a root-relative path under `<api-base>/skills/` and ends in `/download`. Return the current version at the stable manifest URL. A package contains 1–32 skills and up to 32 MiB each of compressed and unpacked content. The manifest is limited to 64 KiB. For a single skill, the compressed download is limited to 16 MiB, with up to 1 MiB per file, 512 supporting files, and 8 MiB of supporting files in total.
+
+A Harness Hub package installs skills into Multica. Native runtime plugins and their hooks are installed through the runtime.
 
 ## Skill contents
 

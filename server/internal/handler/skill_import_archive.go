@@ -109,6 +109,10 @@ func (h *Handler) importSkillFromArchive(w http.ResponseWriter, r *http.Request,
 // bounded while reading (so a lying zip header can't blow up memory), and the
 // shared addFile enforces the per-bundle byte and file-count caps.
 func parseSkillArchive(data []byte, filename string) (*importedSkill, error) {
+	return parseSkillArchiveWithFilePolicy(data, filename, false)
+}
+
+func parseSkillArchiveWithFilePolicy(data []byte, filename string, requireReadableFiles bool) (*importedSkill, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
 		return nil, fmt.Errorf("uploaded file is not a valid .skill/.zip archive")
@@ -201,6 +205,9 @@ func parseSkillArchive(data []byte, filename string) (*importedSkill, error) {
 		seenFiles[rel] = f.Name
 		fileContent, ferr := readZipFile(f, maxImportFileSize)
 		if ferr != nil {
+			if requireReadableFiles {
+				return nil, fmt.Errorf("read supporting file %q: %w", rel, ferr)
+			}
 			// An oversize or unreadable individual asset is skipped rather than
 			// failing the whole import, matching the local-runtime importer.
 			continue
@@ -303,7 +310,7 @@ func readZipFile(f *zip.File, maxSize int64) (string, error) {
 		return "", err
 	}
 	if int64(len(data)) > maxSize {
-		return "", fmt.Errorf("file %q exceeds %d bytes", f.Name, maxSize)
+		return "", fmt.Errorf("%w: file %q exceeds %d bytes", errImportCapExceeded, f.Name, maxSize)
 	}
 	return string(data), nil
 }

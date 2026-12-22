@@ -540,19 +540,30 @@ export function UpdateSkillsDialog({
   const [updating, setUpdating] = useState(false);
   const [progress, setProgress] = useState(0);
 
+  const hasPackages = rows.some((row) => Boolean(readOrigin(row.skill).package_id));
+
   const handleConfirm = async () => {
     setUpdating(true);
     let updated = 0;
     let failed = 0;
     try {
+      const packageResults = new Map<string, boolean>();
       for (const row of rows) {
         setProgress(updated + failed + 1);
-        try {
-          await api.refreshSkill(row.skill.id);
-          updated++;
-        } catch {
-          failed++;
+        const origin = readOrigin(row.skill);
+        const packageSource = origin.type === "skill_hub" && origin.package_id ? origin.source_url : undefined;
+        let succeeded = packageSource ? packageResults.get(packageSource) : undefined;
+        if (succeeded === undefined) {
+          try {
+            await api.refreshSkill(row.skill.id);
+            succeeded = true;
+          } catch {
+            succeeded = false;
+          }
+          if (packageSource) packageResults.set(packageSource, succeeded);
         }
+        if (succeeded) updated++;
+        else failed++;
       }
       qc.invalidateQueries({ queryKey: workspaceKeys.skills(ctx.wsId) });
       qc.invalidateQueries({ queryKey: workspaceKeys.agents(ctx.wsId) });
@@ -598,8 +609,13 @@ export function UpdateSkillsDialog({
           )}
         </ul>
         <div className="rounded-md bg-warning/10 px-3 py-2 text-caption text-muted-foreground">
-          {t(($) => $.detail.refresh.dialog.warning)}
+          {hasPackages
+            ? t(($) => $.detail.refresh.dialog.package_warning)
+            : t(($) => $.detail.refresh.dialog.warning)}
         </div>
+        {hasPackages && (
+          <p className="text-caption text-muted-foreground">{t(($) => $.actions.update_packages_notice)}</p>
+        )}
         <DialogFooter>
           <Button
             type="button"

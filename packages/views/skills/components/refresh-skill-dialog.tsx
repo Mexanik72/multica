@@ -26,13 +26,14 @@ import {
 } from "@multica/ui/components/ui/tooltip";
 import { midTruncate } from "../../common/github-url";
 import { useT } from "../../i18n";
-import { originSourceUrl, type OriginInfo } from "../lib/origin";
+import { useOriginSourceUrl, type OriginInfo } from "../lib/origin";
 
 /** Human name of the hosted source a refresh re-downloads from. */
 export function useRefreshSourceLabel(origin: OriginInfo | null): string {
   const { t } = useT("skills");
   if (origin?.type === "clawhub") return t(($) => $.detail.refresh.source_clawhub);
   if (origin?.type === "skills_sh") return t(($) => $.detail.refresh.source_skills_sh);
+  if (origin?.type === "skill_hub") return t(($) => $.table.source_skill_hub);
   return t(($) => $.detail.refresh.source_github);
 }
 
@@ -64,7 +65,7 @@ export function RefreshSkillDialog({
   const source = useRefreshSourceLabel(origin);
   // Only a validated URL becomes a link; an injected or mismatched
   // source_url renders nothing rather than a live anchor in a confirm dialog.
-  const sourceUrl = originSourceUrl(origin);
+  const sourceUrl = useOriginSourceUrl(origin);
 
   const handleConfirm = async () => {
     setRefreshing(true);
@@ -79,9 +80,13 @@ export function RefreshSkillDialog({
           queryKey: skillDetailOptions(wsId, skill.id).queryKey,
         });
       }
-      qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId), exact: true });
+      qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId), exact: !origin?.package_id });
       qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
-      toast.success(t(($) => $.detail.refresh.toast_success, { source }));
+      toast.success(
+        origin?.package_id
+          ? t(($) => $.detail.refresh.toast_package_success)
+          : t(($) => $.detail.refresh.toast_success, { source }),
+      );
       onOpenChange(false);
       if (updated.id === skill.id) onRefreshed?.(updated);
     } catch (e) {
@@ -106,10 +111,11 @@ export function RefreshSkillDialog({
         <DialogHeader>
           <DialogTitle>{t(($) => $.detail.refresh.dialog.title)}</DialogTitle>
           <DialogDescription>
-            {t(($) => $.detail.refresh.dialog.description, {
-              name: skill.name,
-              source,
-            })}
+            {origin?.package_id
+              ? t(($) => $.detail.refresh.dialog.package_description, {
+                  name: origin.package_name || origin.package_id,
+                })
+              : t(($) => $.detail.refresh.dialog.description, { name: skill.name, source })}
           </DialogDescription>
         </DialogHeader>
         {sourceUrl && (
@@ -130,7 +136,9 @@ export function RefreshSkillDialog({
           </Tooltip>
         )}
         <div className="rounded-md bg-warning/10 px-3 py-2 text-caption text-muted-foreground">
-          {t(($) => $.detail.refresh.dialog.warning)}
+          {origin?.package_id
+            ? t(($) => $.detail.refresh.dialog.package_warning)
+            : t(($) => $.detail.refresh.dialog.warning)}
         </div>
         <DialogFooter>
           <Button

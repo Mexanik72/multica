@@ -253,6 +253,9 @@ Exécutez une seule instance de collab : chaque document ouvert vit dans la mém
 | Git auto-hébergé | `MULTICA_VCS_SECRET_KEY` | Clé de 32 octets encodée en Base64 (`openssl rand -base64 32`) pour les [connexions Git](/vcs-integration) et les webhooks. Sans clé valide, l’intégration peut apparaître avec le bouton **Connecter** grisé. |
 | Rotation de clés | `MULTICA_<NAME>_SECRET_KEY_PREVIOUS` | Ancienne clé optionnelle de 32 octets encodée en Base64 pour la rotation sans interruption de `MULTICA_<NAME>_SECRET_KEY` (`LARK`, `SLACK`, `DINGTALK`, `WECOM`, `WEIXIN`, `TELEGRAM`, `VCS`). Les serveurs chiffrent avec la clé courante et déchiffrent les valeurs scellées avec l'une ou l'autre |
 | Boutique de thèmes | `MULTICA_THEME_REGISTRY_URL` | URL HTTP ou HTTPS absolue du fichier `index.json` du registre. Une valeur vide utilise le registre officiel. Une URL mal formée désactive la boutique. Voir [Thèmes et apparence](/themes#auto-hébergement) |
+| Harness Hub | `MULTICA_SKILL_HUB_URL` | URL HTTPS du catalogue affichée dans la fenêtre d’import. Renseignez les deux URL pour activer l’intégration. |
+| Harness Hub | `MULTICA_SKILL_HUB_DOWNLOAD_BASE_URL` | URL de base HTTPS des manifestes et téléchargements, avec le préfixe de l’API, par exemple `/api`. |
+| Harness Hub | `MULTICA_SKILL_HUB_TOKEN` | Jeton Bearer facultatif réservé au serveur. |
 
 Pour faire tourner une clé d'intégration sans casser les connexions enregistrées, déployez la nouvelle clé dans `MULTICA_<NAME>_SECRET_KEY` avec l'ancienne dans `MULTICA_<NAME>_SECRET_KEY_PREVIOUS`, rechiffrez les lignes existantes avec `server/cmd/rekey_secrets` (voir `server/cmd/rekey_secrets/README.md`), puis retirez `*_PREVIOUS` une fois que la vérification retourne le code 0.
 

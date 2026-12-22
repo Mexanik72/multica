@@ -12,6 +12,7 @@ import {
 } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
+import { useConfigStore } from "@multica/core/config";
 import { api, ApiError } from "@multica/core/api";
 import {
   getCurrentSlug,
@@ -41,6 +42,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@multica/ui/components/ui/tooltip";
+import { AnimatedHeight } from "@multica/ui/components/ui/animated-height";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
@@ -51,6 +53,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { openExternal } from "../../platform";
 import { RuntimeLocalSkillImportPanel } from "./runtime-local-skill-import-panel";
 import { useT } from "../../i18n";
+import { isSkillHubLink } from "../lib/origin";
 import { isNameConflictError } from "../lib/utils";
 
 export type CreateSkillMethod = "manual" | "local" | "url" | "runtime";
@@ -243,11 +246,15 @@ function SourceCard({
 }
 
 function UrlForm({
+  hubUrl,
   onCreated,
   onCancel,
+  onBusyChange,
 }: {
+  hubUrl: string;
   onCreated: (skill: Skill) => void;
   onCancel: () => void;
+  onBusyChange: (busy: boolean) => void;
 }) {
   const { t } = useT("skills");
   const qc = useQueryClient();
@@ -255,22 +262,45 @@ function UrlForm({
   const [url, setUrl] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const source = detectUrlSource(url);
+  const [installed, setInstalled] = useState<{
+    package_name: string;
+    skills: { id: string; name: string }[];
+  } | null>(null);
+  const pending = useRef(false);
+  const fromHub = isSkillHubLink(url.trim(), hubUrl);
+  const source = fromHub ? null : detectUrlSource(url);
   const scrollRef = useRef<HTMLDivElement>(null);
   const fadeStyle = useScrollFade(scrollRef);
 
   const submit = async () => {
     const trimmed = url.trim();
-    if (!trimmed) return;
+    if (!trimmed || pending.current) return;
+    pending.current = true;
+    onBusyChange(true);
     setLoading(true);
     setError("");
     try {
-      const skill = await api.importSkill({ url: trimmed });
+      let skill: Skill;
+      if (fromHub) {
+        const result = await api.importSkillHub(trimmed);
+        if ("package_name" in result) {
+          void qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
+          void qc.invalidateQueries({ queryKey: workspaceKeys.agents(wsId) });
+          setInstalled(result);
+          return;
+        }
+        skill = result.skill;
+      } else {
+        skill = await api.importSkill({ url: trimmed });
+      }
       seedAfterCreate(qc, wsId, skill);
       toast.success(t(($) => $.create.url.toast_imported));
       onCreated(skill);
     } catch (err) {
       setError(err instanceof Error ? err.message : t(($) => $.create.url.fallback_error));
+    } finally {
+      pending.current = false;
+      onBusyChange(false);
       setLoading(false);
     }
   };
@@ -283,6 +313,28 @@ function UrlForm({
     return t(($) => $.create.url.importing);
   })();
 
+  if (installed) {
+    return (
+      <>
+        <div className="max-h-[50dvh] space-y-2 overflow-y-auto px-5 py-4" role="status">
+          <p className="text-body font-medium">
+            {t(($) => $.create.url.package_installed, { name: installed.package_name })}
+          </p>
+          <ul className="space-y-1 text-caption text-muted-foreground">
+            {installed.skills.map((skill) => (
+              <li key={skill.id} className="break-words">{skill.name}</li>
+            ))}
+          </ul>
+        </div>
+        <div className="flex justify-end border-t bg-muted/30 px-5 py-3">
+          <Button type="button" size="sm" onClick={onCancel}>
+            {t(($) => $.create.close)}
+          </Button>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <div
@@ -292,7 +344,7 @@ function UrlForm({
       >
         <div className="space-y-1.5">
           <Label htmlFor="import-url" className="text-caption text-muted-foreground">
-            {t(($) => $.create.url.url_label)}
+            {hubUrl ? t(($) => $.create.url.hub_url_label) : t(($) => $.create.url.url_label)}
           </Label>
           <Input
             id="import-url"
@@ -302,7 +354,10 @@ function UrlForm({
               setUrl(e.target.value);
               setError("");
             }}
-            placeholder="https://clawhub.ai/owner/skill"
+            disabled={loading}
+            placeholder={hubUrl
+              ? new URL("/packages/example", hubUrl).href
+              : "https://clawhub.ai/owner/skill"}
             className="font-mono text-body"
             onKeyDown={(e) => {
               if (isImeComposing(e)) return;
@@ -311,31 +366,46 @@ function UrlForm({
           />
         </div>
 
-        <div>
-          <p className="mb-2 text-caption text-muted-foreground">
-            {t(($) => $.create.url.supported_sources)}
-          </p>
-          <div className="grid grid-cols-3 gap-2">
-            <SourceCard
-              label="ClawHub"
-              exampleHost="clawhub.ai/owner/skill"
-              browseUrl="https://clawhub.ai"
-              active={source === "clawhub"}
-            />
-            <SourceCard
-              label="Skills.sh"
-              exampleHost="skills.sh/owner/repo/skill"
-              browseUrl="https://skills.sh"
-              active={source === "skills.sh"}
-            />
-            <SourceCard
-              label="GitHub"
-              exampleHost="github.com/owner/repo"
-              browseUrl="https://github.com"
-              active={source === "github"}
-            />
+        {hubUrl ? (
+          <a
+            href={hubUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-caption text-brand underline decoration-brand/40 underline-offset-2 hover:decoration-brand"
+            onClick={(event) => {
+              event.preventDefault();
+              openExternal(hubUrl);
+            }}
+          >
+            {t(($) => $.create.url.open_hub)}
+          </a>
+        ) : (
+          <div>
+            <p className="mb-2 text-caption text-muted-foreground">
+              {t(($) => $.create.url.supported_sources)}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <SourceCard
+                label="ClawHub"
+                exampleHost="clawhub.ai/owner/skill"
+                browseUrl="https://clawhub.ai"
+                active={source === "clawhub"}
+              />
+              <SourceCard
+                label="Skills.sh"
+                exampleHost="skills.sh/owner/repo/skill"
+                browseUrl="https://skills.sh"
+                active={source === "skills.sh"}
+              />
+              <SourceCard
+                label="GitHub"
+                exampleHost="github.com/owner/repo"
+                browseUrl="https://github.com"
+                active={source === "github"}
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {error && (
           <div
@@ -345,7 +415,7 @@ function UrlForm({
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
             <span>
               {error}
-              {isNameConflictError(error) && (
+              {!fromHub && isNameConflictError(error) && (
                 <>{t(($) => $.create.url.name_conflict_hint)}</>
               )}
             </span>
@@ -908,6 +978,7 @@ export function CreateSkillDialog({
     );
   };
 
+  const hubUrl = useConfigStore((state) => state.skillHubUrl);
   const wide = method === "runtime";
 
   return (
@@ -918,6 +989,7 @@ export function CreateSkillDialog({
       }}
     >
       <DialogContent
+        animateSize={method === "url"}
         showCloseButton={false}
         className={cn(
           "flex flex-col gap-0 overflow-hidden p-0",
@@ -932,9 +1004,11 @@ export function CreateSkillDialog({
             <DialogTitle className="truncate text-title-sm font-medium">
               {t(($) => $.create.method[method].title)}
             </DialogTitle>
-            <p className="mt-0.5 text-caption text-muted-foreground">
-              {t(($) => $.create.method[method].desc)}
-            </p>
+            {!(method === "url" && hubUrl) && (
+              <p className="mt-0.5 text-caption text-muted-foreground">
+                {t(($) => $.create.method[method].desc)}
+              </p>
+            )}
           </div>
           <Tooltip>
             <TooltipTrigger
@@ -994,7 +1068,18 @@ export function CreateSkillDialog({
           />
         )}
         {method === "url" && (
-          <UrlForm onCreated={handleCreated} onCancel={onClose} />
+          <AnimatedHeight
+            reserveHeight
+            className="min-h-0 overflow-y-auto"
+            contentClassName="flex flex-col"
+          >
+            <UrlForm
+              hubUrl={hubUrl}
+              onCreated={handleCreated}
+              onCancel={onClose}
+              onBusyChange={setLocalBusyState}
+            />
+          </AnimatedHeight>
         )}
         {method === "runtime" && (
           <RuntimeLocalSkillImportPanel

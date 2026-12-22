@@ -26,7 +26,7 @@ Skill 是工作區中可以重複使用的一組工作方法。它以 `SKILL.md`
 |---|---|
 | **手動建立** | 從空白的 `SKILL.md` 開始編寫。 |
 | **從本地匯入** | 選擇包含 `SKILL.md` 的資料夾，或這臺電腦上的 `.skill` / `.zip` 壓縮包。 |
-| **從 URL 匯入** | 從 GitHub、ClawHub 或 Skills.sh 匯入已經發布的 skill。 |
+| **從 URL 匯入** | 從 GitHub、ClawHub 或 Skills.sh 匯入已經發布的 skill。 設定 [Harness Hub](#importing-from-harness-hub) 後也能匯入套件。 |
 | **從執行時複製** | 掃描連線電腦上的 skill，並把選中的內容複製到工作區。 |
 
 從執行時複製的是當時的檔案快照。之後本地檔案發生變化，不會自動更新工作區中的版本；需要重新匯入或在 Multica 中編輯。
@@ -57,6 +57,20 @@ Skill 會從來源重新下載並就地替換：
 Skill 的建立者以及工作區 `owner`、`admin` 都可以從來源更新。手動建立、從壓縮包匯入或從執行時複製的 skill 沒有託管來源，不能這樣更新，只能重新匯入。
 
 要一次更新多個 skill，在列表中選中它們，然後在選擇工具欄中點選**更新**。所有選中的、有託管來源的 skill 都會從來源重新下載；沒有託管來源的會被跳過。
+
+## 從 Harness Hub 匯入 [#importing-from-harness-hub]
+
+在**從 URL 匯入**視窗開啟 Harness Hub，複製單一 skill 或套件的連結並貼到輸入框。Multica 在同一筆交易中安裝整個套件。原生外掛程式須在執行階段中安裝。
+
+對套件內任一 skill 選擇**從來源更新**即可更新整個套件。系統透過固定 ID 比對每個 skill，保留 AI 代理指派和標籤，並覆寫本機修改。新增的 skill 會自動安裝，從套件移除的 skill 仍會保留在工作區。
+
+自行架設時，請在伺服器上設定兩個 HTTPS 網址。僅在 API 要求驗證時設定權杖。
+
+```dotenv
+MULTICA_SKILL_HUB_URL=https://hub.example.com/catalog
+MULTICA_SKILL_HUB_DOWNLOAD_BASE_URL=https://hub.example.com/api
+# MULTICA_SKILL_HUB_TOKEN=
+```
 
 ## Skill 的內容
 

@@ -7,6 +7,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { configStore } from "@multica/core/config";
 import { setCurrentWorkspace } from "@multica/core/platform";
 import { skillDetailOptions } from "@multica/core/workspace/queries";
 import { I18nProvider } from "@multica/core/i18n/react";
@@ -17,6 +18,7 @@ const TEST_RESOURCES = {
   en: { common: enCommon, skills: enSkills },
 };
 
+const mockImportSkillHub = vi.hoisted(() => vi.fn());
 const mockImportSkillArchive = vi.hoisted(() => vi.fn());
 const mockPrepareFromPicker = vi.hoisted(() => vi.fn());
 const mockListSkills = vi.hoisted(() => vi.fn());
@@ -31,6 +33,7 @@ vi.mock("@multica/core/api", async () => {
   return {
     ApiError,
     api: {
+      importSkillHub: (...args: unknown[]) => mockImportSkillHub(...args),
       listSkills: (...args: unknown[]) => mockListSkills(...args),
       importSkillArchive: (...args: unknown[]) =>
         mockImportSkillArchive(...args),
@@ -147,6 +150,45 @@ function renderDialog(
     ),
   };
 }
+
+describe("CreateSkillDialog Harness Hub import", () => {
+  afterEach(() => {
+    configStore.getState().setSkillHubUrl();
+    mockImportSkillHub.mockReset();
+  });
+
+  it("keeps the existing source cards when no hub is configured", () => {
+    renderDialog(vi.fn(), vi.fn(), "url");
+    expect(screen.queryByRole("link", { name: "Open Harness Hub" })).toBeNull();
+    for (const source of ["ClawHub", "Skills.sh", "GitHub"]) {
+      expect(screen.getByText(source)).toBeInTheDocument();
+    }
+  });
+
+  it("installs a package from one page URL and lists all installed skills", async () => {
+    configStore.getState().setSkillHubUrl("https://hub.example/catalog");
+    mockImportSkillHub.mockResolvedValue({
+      package_name: "Example",
+      skills: [{ id: "one", name: "one-skill" }, { id: "two", name: "two-skill" }],
+    });
+    const { onClose, onCreated } = renderDialog(vi.fn(), vi.fn(), "url");
+
+    expect(screen.getByRole("link", { name: "Open Harness Hub" })).toHaveAttribute(
+      "href", "https://hub.example/catalog",
+    );
+    expect(screen.queryByText("ClawHub")).not.toBeInTheDocument();
+    const url = "https://hub.example/packages/example";
+    fireEvent.change(screen.getByLabelText("Skill or package URL"), { target: { value: url } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+
+    expect(await screen.findByText("Installed package “Example”")).toBeInTheDocument();
+    expect(screen.getByText("one-skill")).toBeInTheDocument();
+    expect(screen.getByText("two-skill")).toBeInTheDocument();
+    expect(mockImportSkillHub).toHaveBeenCalledExactlyOnceWith(url);
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
 
 describe("CreateSkillDialog local import", () => {
   beforeEach(() => {

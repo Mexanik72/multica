@@ -119,6 +119,30 @@ describe("UpdateSkillsDialog", () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it("refreshes one package once and still updates unrelated skills", async () => {
+    const members = ["a", "b"].map((id) => {
+      const row = makeRow(id);
+      row.originType = "skill_hub";
+      row.skill.config = {
+        origin: {
+          type: "skill_hub",
+          source_url: "https://hub.example/packages/example",
+          package_id: "example",
+        },
+      };
+      return row;
+    });
+    refreshSkill.mockResolvedValue({} as never);
+    const onUpdated = vi.fn();
+    renderDialog([...members, makeRow("c")], 0, onUpdated);
+
+    expect(await screen.findByText(enSkills.actions.update_packages_notice)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: /Update 3/ }));
+
+    await waitFor(() => expect(onUpdated).toHaveBeenCalled());
+    expect(refreshSkill.mock.calls.map(([id]) => id)).toEqual(["a", "c"]);
+  });
+
   it("continues past a failing item and reports a partial toast", async () => {
     refreshSkill.mockImplementation((id: string) =>
       id === "a"

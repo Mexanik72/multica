@@ -26,7 +26,7 @@ Na página **Skills** do espaço de trabalho, escolha **Nova skill**. Quatro op�
 |---|---|
 | **Criar manualmente** | Começar a escrever a partir de um `SKILL.md` em branco. |
 | **Importar localmente** | Escolher uma pasta que contenha `SKILL.md` ou um arquivo `.skill` / `.zip` neste computador. |
-| **Importar de URL** | Importar uma skill publicada no GitHub, ClawHub ou Skills.sh. |
+| **Importar de URL** | Importar uma skill publicada no GitHub, ClawHub ou Skills.sh. Com o [Harness Hub](#importing-from-harness-hub) configurado, também é possível importar pacotes. |
 | **Copiar de um runtime** | Escanear skills em um computador conectado e copiar as selecionadas para o espaço de trabalho. |
 
 Copiar de um runtime cria um retrato dos arquivos naquele momento. Alterações posteriores nos arquivos locais não atualizam automaticamente a versão do espaço de trabalho; reimporte ou edite no Multica.
@@ -57,6 +57,20 @@ A skill é baixada novamente da origem e substituída no local:
 O criador da skill e os `owner` e `admin` do espaço de trabalho podem atualizar a partir da origem. Skills criadas manualmente, importadas de arquivo compactado ou copiadas de um runtime não possuem origem hospedada e não podem ser atualizadas assim; reimporte-as em vez disso.
 
 Para atualizar várias skills de uma vez, selecione-as na lista de skills e escolha **Atualizar** na barra de seleção. Cada skill selecionada com origem hospedada é baixada novamente da origem; skills sem origem são ignoradas.
+
+## Importar do Harness Hub [#importing-from-harness-hub]
+
+Em **Importar de URL**, abra o Harness Hub e cole o link de uma skill ou de um pacote. O Multica instala o pacote em uma única transação. Instale os plugins nativos pelo runtime.
+
+Escolha **Atualizar da fonte** em qualquer skill do pacote para atualizar o conjunto. Os IDs estáveis preservam as atribuições a agentes e as etiquetas. A atualização sobrescreve as edições locais, adiciona as novas skills e mantém instaladas as que saíram do pacote.
+
+Em instalações auto-hospedadas, defina as duas URLs HTTPS no servidor. Adicione o token somente se a API exigir autenticação.
+
+```dotenv
+MULTICA_SKILL_HUB_URL=https://hub.example.com/catalog
+MULTICA_SKILL_HUB_DOWNLOAD_BASE_URL=https://hub.example.com/api
+# MULTICA_SKILL_HUB_TOKEN=
+```
 
 ## Conteúdo da skill
 

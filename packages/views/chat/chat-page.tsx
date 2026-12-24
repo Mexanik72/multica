@@ -23,6 +23,7 @@ import { useNavigation } from "../navigation";
 import { useT } from "../i18n";
 import type { ChatMessageEnterTransition } from "./components/chat-message-list";
 import { ChatConversationBody } from "./components/chat-conversation-body";
+import { V1ChatFollowupStrip } from "./components/chat-automation-button";
 import { ChatWakeupStrip } from "./components/chat-wakeups";
 import { ChatThreadList } from "./components/chat-thread-list";
 import { ChatSessionHeader } from "./components/chat-session-header";
@@ -262,6 +263,7 @@ export function ChatPage() {
       <ChatThreadList
         sessions={c.sessions}
         agents={c.agents}
+        agentsLoading={c.agentsLoading}
         activeSessionId={c.activeSessionId}
         onSelectSession={handleSelect}
         onArchive={handleArchive}
@@ -340,6 +342,7 @@ export function ChatPage() {
             ) : undefined
           }
           session={c.currentSession}
+          agentLoading={c.agentsLoading}
           agent={c.activeAgent}
           onArchive={handleArchive}
         />
@@ -373,7 +376,11 @@ export function ChatPage() {
         hideActiveWakeupCards
         beforeQueueSlot={
           <CollapsibleSlot slotKey="chat-wakeup-slot" visible={hasActiveWakeup}>
-            <ChatWakeupStrip sessionId={c.activeSessionId} wakeups={c.wakeups} />
+            {v1Enabled && c.activeSessionId ? (
+              <V1ChatFollowupStrip sessionId={c.activeSessionId} wakeups={c.wakeups} />
+            ) : (
+              <ChatWakeupStrip sessionId={c.activeSessionId} wakeups={c.wakeups} />
+            )}
           </CollapsibleSlot>
         }
         inputProjects={c.projects}

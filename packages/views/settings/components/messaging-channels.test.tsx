@@ -58,6 +58,8 @@ vi.mock("@multica/core/api", async (original) => ({
       "listWecomInstallations",
       "listTelegramInstallations",
       "listMattermostInstallations",
+      "getMattermostPolicy",
+      "setMattermostPolicy",
       "listWeixinInstallations",
       "beginWeixinLogin",
       "pollWeixinLogin",
@@ -718,5 +720,78 @@ describe("workspace overview", () => {
     expect(
       screen.getByRole("button", { name: "Scan again" }),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Mattermost channel policy", () => {
+  const grant = {
+    channel_id: "alpha",
+    allow_channel_posts: false,
+    allow_thread_replies: true,
+  };
+  const policy = {
+    configured: true,
+    channels: [grant],
+    available: [{ id: "alpha", name: "Engineering" }],
+    unreachable: false,
+  };
+  beforeEach(() => {
+    vi.mocked(api.listMattermostInstallations).mockResolvedValue(
+      listing([{ ...active, bot_username: "helper" }]) as never,
+    );
+    vi.mocked(api.getMattermostPolicy).mockResolvedValue(policy);
+    vi.mocked(api.setMattermostPolicy).mockResolvedValue(policy);
+  });
+  it("saves independent permissions by channel ID from workspace settings", async () => {
+    show(<ChannelsTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Channel permissions/ }),
+    );
+    fireEvent.click(
+      await screen.findByRole("switch", { name: /New channel posts/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", [
+        { ...grant, allow_channel_posts: true },
+      ]),
+    );
+  });
+  it("shows a removed bot to a member without edit controls", async () => {
+    state.role = "member";
+    vi.mocked(api.getMattermostPolicy).mockResolvedValue({
+      ...policy,
+      available: [],
+    });
+    show(<AgentChannelsSection agent={agent} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Channel permissions/ }),
+    );
+    expect(
+      await screen.findByText("Bot no longer in channel"),
+    ).toBeInTheDocument();
+    for (const control of screen.getAllByRole("switch"))
+      expect(control).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+  });
+  it("allows explicit denial of all legacy replies even when Mattermost is offline", async () => {
+    vi.mocked(api.getMattermostPolicy).mockResolvedValue({
+      configured: false,
+      available: [],
+      channels: [],
+      unreachable: true,
+    });
+    show(<AgentChannelsSection agent={agent} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Channel permissions/ }),
+    );
+    expect(
+      await screen.findByText(/Permissions not configured/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Mattermost is unavailable/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", []),
+    );
   });
 });

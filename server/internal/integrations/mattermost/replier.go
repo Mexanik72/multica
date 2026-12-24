@@ -45,6 +45,7 @@ type bindingMinter interface {
 
 // OutboundReplier implements engine.OutboundReplier for Mattermost.
 type OutboundReplier struct {
+	policy      PolicyStore
 	binding     bindingMinter
 	decrypt     Decrypter
 	appURL      string
@@ -57,6 +58,7 @@ type OutboundReplier struct {
 // for the NeedsBinding prompt; without them the prompt is skipped (other
 // notices still fire).
 type OutboundReplierConfig struct {
+	Policy  PolicyStore
 	Binding bindingMinter
 	Decrypt Decrypter
 	// AppURL is the Multica web app host for the redeem link, same sourcing as
@@ -83,6 +85,7 @@ func NewOutboundReplier(cfg OutboundReplierConfig) *OutboundReplier {
 		bindingPath = "/" + bindingPath
 	}
 	return &OutboundReplier{
+		policy:      cfg.Policy,
 		binding:     cfg.Binding,
 		decrypt:     cfg.Decrypt,
 		appURL:      strings.TrimRight(cfg.AppURL, "/"),
@@ -210,20 +213,9 @@ func (r *OutboundReplier) post(ctx context.Context, inst engine.ResolvedInstalla
 	if err != nil {
 		return err
 	}
-	// Land where the agent's own reply lands. Both paths ask the same routing
-	// helper, so a verdict notice and the answer that follows it appear in the
-	// same place: top level in a direct message, under the thread root in a
-	// channel. Deriving this separately here is how they drifted — the notice
-	// opened a one-message thread in a DM while the agent reply sat inline.
-	_, _, replyThread := mattermostSessionRouting(msg)
-	if _, err := newRESTClient(creds.ServerURL, creds.AccessToken, r.client).CreatePost(ctx, Post{
-		ChannelID: msg.Source.ChatID,
-		RootID:    replyThread,
-		Message:   text,
-	}); err != nil {
-		return fmt.Errorf("post mattermost reply: %w", err)
-	}
-	return nil
+	row := inst.Platform.(db.ChannelInstallation)
+	_, err = newSender(newRESTClient(creds.ServerURL, creds.AccessToken, r.client), policyFor(r.policy, inst.ID, row.Config)).reply(ctx, msg, text)
+	return err
 }
 
 func issueCreatedText(res engine.Result) string {

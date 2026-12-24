@@ -9799,7 +9799,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			},
 			taskLog,
 		)
-		hasExtraLocalMCP := len(remoteMCPHandlers) > 0 || pluginHookHandler != nil
+		mm, err := mattermostMCPMount(task, loadsManagedMcp, d.cfg.ServerBaseURL)
+		if err != nil {
+			return TaskResult{}, fmt.Errorf("prepare Mattermost MCP: %w", err)
+		}
+		proxyMattermost := mm != nil && provider != "hermes"
+		hasExtraLocalMCP := len(remoteMCPHandlers) > 0 || pluginHookHandler != nil || proxyMattermost
 		if task.Agent != nil {
 			agentMcpConfig = task.Agent.McpConfig
 			if !loadsManagedMcp && task.Agent.AppsOverlayMerged {
@@ -9822,6 +9827,12 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 				)
 			} else {
 				effectiveMcpConfig = merged
+			}
+			if mm != nil && provider == "hermes" {
+				effectiveMcpConfig, err = addHermesMattermost(effectiveMcpConfig, mm)
+				if err != nil {
+					return TaskResult{}, fmt.Errorf("merge Mattermost MCP: %w", err)
+				}
 			}
 			needsAppsSessionProxy := loadsManagedMcp && task.Agent.AppsOverlayMerged &&
 				hasAppsOverlayHTTPServers(effectiveMcpConfig, true, task.ConnectedApps, d.cfg.ServerBaseURL)
@@ -9854,6 +9865,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 							"type": "http",
 							"url":  "http://" + proxyAddr + "/s/" + slotToken + "/" + routePath,
 						}
+					}
+					if proxyMattermost {
+						mountMattermostProxy(mm, proxyAddr, slotToken, routes, localServers)
 					}
 					if len(localServers) > 0 {
 						localOverlay, marshalErr := json.Marshal(map[string]any{"mcpServers": localServers})

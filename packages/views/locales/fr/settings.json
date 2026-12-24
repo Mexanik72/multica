@@ -1644,7 +1644,27 @@
   "mattermost": {
     "section_title": "Mattermost",
     "server_url_label": "URL du serveur",
-    "access_token_label": "Jeton d’accès du bot"
+    "access_token_label": "Jeton d’accès du bot",
+    "policy": {
+      "title": "Autorisations des canaux",
+      "channel": "Canal",
+      "threads": "Réponses dans les fils",
+      "posts": "Nouveaux messages dans le canal",
+      "add": "Ajouter un canal",
+      "remove": "Retirer {{channel}}",
+      "legacy": "Autorisations non définies. Le bot répond uniquement aux mentions. Une fois les réglages enregistrés, il pourra répondre seulement dans les canaux choisis.",
+      "empty": "Aucun canal autorisé. Les messages directs restent disponibles.",
+      "missing": "Le bot a quitté le canal",
+      "offline": "Mattermost est indisponible. Vous pouvez toujours révoquer des autorisations.",
+      "load_error": "Chargement des autorisations impossible.",
+      "save_error": "Enregistrement impossible. Réessayez.",
+      "refused": "Dernière réponse bloquée dans {{channel}}",
+      "denied_channel": "Canal non autorisé",
+      "denied_threads": "Réponses dans les fils désactivées",
+      "denied_posts": "Nouveaux messages désactivés",
+      "denied_length": "Les réponses longues nécessitent les fils",
+      "denied_unknown": "Vérification des autorisations impossible"
+    }
   },
   "telegram": {
     "section_title": "Telegram",

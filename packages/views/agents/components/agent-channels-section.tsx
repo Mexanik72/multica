@@ -22,6 +22,7 @@ import { openExternal } from "../../platform";
 import { useNavigation } from "../../navigation";
 import { IntegrationChannelIcon } from "../../settings/components/integration-channel-icon";
 import { ChannelDisconnectDialog } from "../../settings/components/channel-disconnect-dialog";
+import { MattermostPolicyDialog } from "../../settings/components/mattermost-policy-dialog";
 import { ChannelConnectDialog } from "../../settings/components/channel-connect-dialog";
 import {
   DingTalkBotGroups,
@@ -283,6 +284,9 @@ function AgentChannelRow({
             {t(($) => $.channels.open)}
           </Button>
         ) : null}
+        {connection.channel === "mattermost" && (
+          <MattermostPolicyDialog installation={connection.installation} canEdit={canManage} />
+        )}
         {canManage ? (
           <DropdownMenu>
             <DropdownMenuTrigger

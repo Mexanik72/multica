@@ -1484,6 +1484,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			mattermostBindingSvc := mattermost.NewBindingTokenService(queries, pool)
 			h.MattermostBindingTokens = mattermostBindingSvc
 			mattermostReplier := mattermost.NewOutboundReplier(mattermost.OutboundReplierConfig{
+				Policy:  queries,
 				Binding: mattermostBindingSvc,
 				Decrypt: box.Open,
 				// The bind link (/mattermost/bind) is a web-app page: app URL,
@@ -1496,7 +1497,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			// could call from the request path. See the adapter's design note.
 			var mattermostMedia engine.MediaResolver
 			if store != nil {
-				mattermostMedia = mattermost.NewMediaResolver(box.Open, store, engine.NewDBMediaIntentLedger(queries), nil, slog.Default())
+				mattermostMedia = mattermost.NewMediaResolver(box.Open, store, engine.NewDBMediaIntentLedger(queries), nil, slog.Default(), queries)
 			}
 			channelRouter.Register(mattermost.TypeMattermost, mattermost.NewMattermostResolverSet(queries, pool, mattermostReplier, mattermostMedia))
 			mattermost.NewOutbound(queries, box.Open, nil, slog.Default()).Register(bus)
@@ -1504,7 +1505,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			// Per-installation inbound: the Supervisor builds + supervises one
 			// WebSocket connection per active Mattermost installation,
 			// authenticated with that installation's OWN bot access token.
-			mattermost.RegisterMattermost(channelRegistry, mattermost.ChannelDeps{Decrypt: box.Open, Logger: slog.Default(), AcceptsMedia: mattermostMedia != nil})
+			mattermost.RegisterMattermost(channelRegistry, mattermost.ChannelDeps{Policy: queries, Decrypt: box.Open, Logger: slog.Default(), AcceptsMedia: mattermostMedia != nil})
 
 			installSvc, ierr := mattermost.NewInstallService(queries, pool, box, slog.Default())
 			if ierr != nil {
@@ -2130,6 +2131,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.Use(middleware.Auth(queries, patCache, cfSigner))
 		r.Use(apiRateLimiter.Middleware)
 		r.Use(middleware.RefreshCloudFrontCookies(cfSigner))
+		r.With(middleware.RequireWorkspaceMember(queries)).Post(protocol.MattermostMCPPath, h.MattermostMCP)
 		r.Post(protocol.WorkspaceMCPRelayPath+"/{server}", h.ServeWorkspaceMCP)
 		r.Delete(protocol.WorkspaceMCPRelayPath+"/{server}", h.ServeWorkspaceMCP)
 
@@ -2469,11 +2471,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.RequireWorkspaceMemberFromURL(queries, "id"))
 					r.Get("/mattermost/installations", h.ListMattermostInstallations)
+					r.Get("/mattermost/installations/{installationId}/policy", h.MattermostPolicy)
 				})
 				r.Group(func(r chi.Router) {
 					r.Use(middleware.RequireWorkspaceRoleFromURL(queries, "id", "owner", "admin"))
+					r.Use(handler.RequireHumanActor)
 					r.Delete("/mattermost/installations/{installationId}", h.RevokeMattermostInstallation)
 					r.Post("/mattermost/install", h.RegisterMattermostBot)
+					r.Put("/mattermost/installations/{installationId}/policy", h.MattermostPolicy)
 				})
 			})
 		})

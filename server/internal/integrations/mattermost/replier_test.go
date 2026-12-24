@@ -98,6 +98,7 @@ func newReplierHarness(t *testing.T) *replierHarness {
 	}
 	h.inst = engine.ResolvedInstallation{Platform: db.ChannelInstallation{Config: cfg}}
 	h.replier = NewOutboundReplier(OutboundReplierConfig{
+		Policy:     fixturePolicy("chan1", true, true),
 		Binding:    h.minter,
 		AppURL:     "https://app.multica.ai",
 		HTTPClient: srv.Client(),

@@ -149,7 +149,7 @@ func (n mentionNotifications) deliver(ctx context.Context, workspaceID, recipien
 	if n.appURL != "" {
 		message += "\n" + n.appURL + "/" + url.PathEscape(workspace.Slug) + "/issues/" + util.UUIDToString(issueID)
 	}
-	if _, err := client.CreatePost(ctx, Post{ChannelID: channelID, Message: message}); err != nil {
+	if _, err := client.createPost(ctx, Post{ChannelID: channelID, Message: message}); err != nil {
 		return "", fmt.Errorf("send Mattermost direct message: %w", err)
 	}
 	return "", nil

@@ -34,6 +34,7 @@ type mediaStorage interface {
 }
 
 type mediaResolver struct {
+	policy  PolicyStore
 	decrypt Decrypter
 	storage mediaStorage
 	ledger  engine.MediaIntentLedger
@@ -46,11 +47,11 @@ var (
 	_ engine.MediaAbandonNotifier = (*mediaResolver)(nil)
 )
 
-func NewMediaResolver(decrypt Decrypter, store mediaStorage, ledger engine.MediaIntentLedger, client *http.Client, logger *slog.Logger) engine.MediaResolver {
+func NewMediaResolver(decrypt Decrypter, store mediaStorage, ledger engine.MediaIntentLedger, client *http.Client, logger *slog.Logger, policy PolicyStore) engine.MediaResolver {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &mediaResolver{decrypt: decrypt, storage: store, ledger: ledger, client: client, logger: logger}
+	return &mediaResolver{policy: policy, decrypt: decrypt, storage: store, ledger: ledger, client: client, logger: logger}
 }
 
 func (r *mediaResolver) HasMedia(msg channel.InboundMessage) bool {
@@ -97,7 +98,7 @@ func (r *mediaResolver) ResolveMedia(ctx context.Context, inst engine.ResolvedIn
 			budget = min(budget, time.Until(deadline)/2)
 		}
 		noticeCtx, cancel := context.WithTimeout(ctx, budget)
-		r.notifyUnavailable(noticeCtx, client, msg)
+		r.notifyUnavailable(noticeCtx, client, inst, msg)
 		cancel()
 	}
 	return msg
@@ -178,12 +179,15 @@ func (r *mediaResolver) NotifyMediaAbandoned(ctx context.Context, inst engine.Re
 		r.logger.WarnContext(ctx, "mattermost: prepare attachment notice failed", "message_id", msg.MessageID, "error", err)
 		return
 	}
-	r.notifyUnavailable(ctx, client, msg)
+	r.notifyUnavailable(ctx, client, inst, msg)
 }
 
-func (r *mediaResolver) notifyUnavailable(ctx context.Context, client *restClient, msg channel.InboundMessage) {
-	_, _, thread := mattermostSessionRouting(msg)
-	if _, err := client.CreatePost(ctx, Post{ChannelID: msg.Source.ChatID, RootID: thread, Message: mediaUnavailable}); err != nil {
+func (r *mediaResolver) notifyUnavailable(ctx context.Context, client *restClient, inst engine.ResolvedInstallation, msg channel.InboundMessage) {
+	row, ok := inst.Platform.(db.ChannelInstallation)
+	if !ok {
+		return
+	}
+	if _, err := newSender(client, policyFor(r.policy, inst.ID, row.Config)).reply(ctx, msg, mediaUnavailable); err != nil {
 		r.logger.WarnContext(ctx, "mattermost: attachment notice failed", "message_id", msg.MessageID, "error", err)
 	}
 }

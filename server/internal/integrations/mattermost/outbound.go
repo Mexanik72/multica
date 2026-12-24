@@ -36,26 +36,20 @@ import (
 // outboundQueries is the slice of generated queries the subscriber needs.
 // *db.Queries satisfies it.
 type outboundQueries interface {
+	PolicyStore
 	GetAgentTask(ctx context.Context, id pgtype.UUID) (db.AgentTaskQueue, error)
 	TaskHasChannelIngestedMessages(ctx context.Context, taskID pgtype.UUID) (bool, error)
 	GetChannelTaskDelivery(ctx context.Context, taskID pgtype.UUID) (db.ChannelTaskDelivery, error)
-	GetChannelInstallation(ctx context.Context, arg db.GetChannelInstallationParams) (db.ChannelInstallation, error)
 	SetChatMessageChannelOutboundProvenanceByTask(ctx context.Context, arg db.SetChatMessageChannelOutboundProvenanceByTaskParams) (int64, error)
 	RecordChannelOutboundMessage(ctx context.Context, arg db.RecordChannelOutboundMessageParams) error
 }
 
-// replySender posts one reply. Satisfied by *sender, and injectable so the
-// delivery path is testable without a live Mattermost server.
-type replySender interface {
-	Send(ctx context.Context, out channel.OutboundMessage) (channel.SendResult, error)
-}
-
 // Outbound delivers an agent's chat reply back to Mattermost.
 type Outbound struct {
-	q         outboundQueries
-	decrypt   Decrypter
-	logger    *slog.Logger
-	newSender func(creds credentials) replySender
+	q       outboundQueries
+	decrypt Decrypter
+	logger  *slog.Logger
+	client  *http.Client
 }
 
 // outboundTimeout bounds one delivery. Bus delivery is synchronous, so a stuck
@@ -68,11 +62,7 @@ func NewOutbound(q outboundQueries, decrypt Decrypter, client *http.Client, logg
 	if logger == nil {
 		logger = slog.Default()
 	}
-	o := &Outbound{q: q, decrypt: decrypt, logger: logger}
-	o.newSender = func(c credentials) replySender {
-		return newSender(newRESTClient(c.ServerURL, c.AccessToken, client), logger)
-	}
-	return o
+	return &Outbound{q: q, decrypt: decrypt, logger: logger, client: client}
 }
 
 // Register subscribes to the chat-done event on the bus.
@@ -137,7 +127,7 @@ func (o *Outbound) processEvent(ctx context.Context, e events.Event) error {
 	if err != nil {
 		return fmt.Errorf("load mattermost installation: %w", err)
 	}
-	if inst.Status != "active" {
+	if inst.Status != "active" || inst.AgentID != task.AgentID {
 		return nil // revoked between trigger and reply
 	}
 	creds, err := decodeCredentials(inst.Config, o.decrypt)
@@ -145,11 +135,12 @@ func (o *Outbound) processEvent(ctx context.Context, e events.Event) error {
 		return fmt.Errorf("decode mattermost credentials: %w", err)
 	}
 	channelID, threadRoot := outboundTarget(binding)
-	result, err := o.newSender(creds).Send(ctx, channel.OutboundMessage{
+	s := newSender(newRESTClient(creds.ServerURL, creds.AccessToken, o.client), policyFor(o.q, inst.ID, inst.Config))
+	result, err := s.deliver(ctx, channel.OutboundMessage{
 		ChatID:   channelID,
 		Text:     content,
 		ThreadID: threadRoot,
-	})
+	}, &replyOrigin{kind: channel.ChatType(binding.ChatType), messageID: binding.LastMessageID.String})
 	// A partial send still delivered posts the user can see, so record
 	// provenance for those before reporting the failure.
 	if recErr := o.recordProvenance(ctx, delivery, binding, taskID, channelID, result); recErr != nil && err == nil {

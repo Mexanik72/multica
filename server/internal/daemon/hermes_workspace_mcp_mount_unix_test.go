@@ -90,7 +90,7 @@ exec "$HERMES_MCP_FIXTURE_BINARY" -test.run='^TestHermesWorkspaceMCPMountACPFixt
 				AgentID: "test-agent", AuthToken: "mat_test_fixture",
 				Agent: &AgentData{
 					ID: "test-agent", Name: "test", CustomEnv: map[string]string{"HERMES_HOME": profile},
-					WorkspaceMCPRelay: tc.relay,
+					WorkspaceMCPRelay: tc.relay, MattermostMCP: true,
 					RestrictedWorkspaceMCP: []protocol.RestrictedWorkspaceMCP{
 						{Name: "issues", Config: config, Tools: []string{"search_issues"}},
 					},
@@ -109,7 +109,7 @@ exec "$HERMES_MCP_FIXTURE_BINARY" -test.run='^TestHermesWorkspaceMCPMountACPFixt
 			if err := json.Unmarshal([]byte(result.Comment), &discovered); err != nil {
 				t.Fatalf("decode ACP discovery result %q: %v", result.Comment, err)
 			}
-			if want := []string{"codegraph", "search_issues"}; !slices.Equal(discovered, want) {
+			if want := []string{"codegraph", "list_channels", "post_to_channel", "reply_in_thread", "search_issues"}; !slices.Equal(discovered, want) {
 				t.Fatalf("ACP session discovered %q, want %q", discovered, want)
 			}
 		})
@@ -119,6 +119,15 @@ exec "$HERMES_MCP_FIXTURE_BINARY" -test.run='^TestHermesWorkspaceMCPMountACPFixt
 func hermesMCPMountServerFixture(t *testing.T, hub *daemonws.Hub) *httptest.Server {
 	t.Helper()
 	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+protocol.MattermostMCPPath, func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer mat_test_fixture" {
+			t.Error("wrong run credential")
+			w.WriteHeader(403)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"reply_in_thread"},{"name":"post_to_channel"},{"name":"list_channels"}]}}`)
+	})
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"search_issues"},{"name":"create_issue"}]}}`)

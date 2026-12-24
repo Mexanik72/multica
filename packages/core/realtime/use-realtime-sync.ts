@@ -1257,7 +1257,7 @@ export function useRealtimeSync(
       },
       mattermost_installation: () => {
         const wsId = getCurrentWsId();
-        if (wsId) qc.invalidateQueries({ queryKey: mattermostKeys.installations(wsId) });
+        if (wsId) qc.invalidateQueries({ queryKey: mattermostKeys.all(wsId) });
       },
       // Task aggregates follow lifecycle changes. Activity membership,
       // including the presence snapshot, uses the bounded refresh below so it

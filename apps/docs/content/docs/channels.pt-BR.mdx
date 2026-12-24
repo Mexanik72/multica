@@ -23,6 +23,8 @@ Feishu/Lark, Slack, DingTalk, WeCom, Telegram e WeChat estão disponíveis. O We
 | Limpar o contexto do Chat atual | `/clear [message]` | DM: `/clear [message]`; canal/thread: `@Multica /clear [message]` | `/clear [message]` | `/clear [message]` | `/clear [message]` | `/clear [message]` |
 | Conexão | Conexão longa da plataforma | Socket Mode | Modo Stream | Conexão longa da plataforma | Long polling via `getUpdates` | Long polling via iLink |
 
+Novos bots do Mattermost podem responder por mensagem direta. Para permitir respostas nos canais, inclusive confirmações de comandos, configure as [permissões de cada bot](/mattermost-bot-integration).
+
 No momento, novas conexões estão abertas apenas para o Feishu da China continental; conexões internacionais existentes do Lark continuam funcionando e ainda podem ser gerenciadas.
 
 Cada bot é vinculado a um agente do Multica. Para usar vários agentes na mesma plataforma de chat, conecte um bot separado para cada um.

@@ -315,6 +315,8 @@ import type {
   ListTelegramInstallationsResponse,
   RegisterTelegramRequest,
   RedeemTelegramBindingTokenResponse,
+  MattermostChannelPermission,
+  MattermostPolicy,
   MattermostInstallation,
   ListMattermostInstallationsResponse,
   RegisterMattermostRequest,
@@ -581,6 +583,7 @@ import {
   EMPTY_TELEGRAM_INSTALLATION,
   EMPTY_LIST_TELEGRAM_INSTALLATIONS_RESPONSE,
   EMPTY_REDEEM_TELEGRAM_BINDING_TOKEN_RESPONSE,
+  MattermostPolicySchema,
   MattermostInstallationSchema,
   ListMattermostInstallationsResponseSchema,
   RedeemMattermostBindingTokenResponseSchema,
@@ -7907,6 +7910,31 @@ export class ApiClient {
       EMPTY_LIST_MATTERMOST_INSTALLATIONS_RESPONSE,
       { endpoint: "GET /api/workspaces/:id/mattermost/installations" },
     );
+  }
+
+  getMattermostPolicy(workspaceId: string, installationId: string) {
+    return this.mattermostPolicy(workspaceId, installationId);
+  }
+
+  setMattermostPolicy(workspaceId: string, installationId: string, channels: MattermostChannelPermission[]) {
+    return this.mattermostPolicy(workspaceId, installationId, channels);
+  }
+
+  private async mattermostPolicy(
+    workspaceId: string,
+    installationId: string,
+    channels?: MattermostChannelPermission[],
+  ): Promise<MattermostPolicy> {
+    const method = channels ? "PUT" : "GET";
+    const raw = await this.fetch<unknown>(
+      `/api/workspaces/${workspaceId}/mattermost/installations/${installationId}/policy`,
+      { method, body: channels ? JSON.stringify({ channels }) : undefined },
+    );
+    const value = parseWithFallback<MattermostPolicy | null>(raw, MattermostPolicySchema, null, {
+      endpoint: `${method} /api/workspaces/:id/mattermost/installations/:installationId/policy`,
+    });
+    if (!value) throw new Error("Cannot verify Mattermost channel permissions");
+    return value;
   }
 
   async registerMattermostBot(

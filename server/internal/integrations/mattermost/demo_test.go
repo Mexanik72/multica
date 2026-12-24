@@ -85,7 +85,7 @@ func TestDemoConversation(t *testing.T) {
 	env := requireE2E(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	rest := newRESTClient(env.URL, env.BotToken, nil)
-	send := newSender(rest, logger)
+	send := testSender(rest, env.ChannelID)
 
 	cfg, err := json.Marshal(installConfig{
 		AppID:                installationKey(env.URL, env.BotUserID),
@@ -99,7 +99,7 @@ func TestDemoConversation(t *testing.T) {
 	}
 
 	// The real replier, wired exactly as router.go wires it.
-	replier := NewOutboundReplier(OutboundReplierConfig{
+	replier := NewOutboundReplier(OutboundReplierConfig{Policy: &policyFixture{config: string(cfg)},
 		Binding: demoMinter{},
 		AppURL:  "https://app.multica.ai",
 		Logger:  logger,
@@ -249,7 +249,7 @@ func TestDemoConversation(t *testing.T) {
 		"", &issueCreated, "")
 
 	// A thread the bot rooted, continued WITHOUT a mention.
-	root, err := rest.CreatePost(context.Background(), Post{
+	root, err := rest.createPost(context.Background(), Post{
 		ChannelID: env.ChannelID,
 		Message: "I opened a thread for the mobile question so we can keep it " +
 			"separate from the channel.",

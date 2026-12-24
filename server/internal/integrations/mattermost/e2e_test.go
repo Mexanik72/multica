@@ -36,6 +36,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
 	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
+	"github.com/multica-ai/multica/server/internal/util/secretbox"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -142,7 +143,7 @@ func startLiveChannel(t *testing.T, env e2eEnv) *liveChannel {
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, err := newMattermostFactory(ChannelDeps{
+	built, err := newMattermostFactory(ChannelDeps{Policy: &policyFixture{config: string(cfg)},
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	})(channel.Config{
 		Type: TypeMattermost,
@@ -558,7 +559,7 @@ func TestE2EBareControlCommandStillReachesTheEngine(t *testing.T) {
 func TestE2ESendPostsAndThreads(t *testing.T) {
 	env := requireE2E(t)
 	rest := newRESTClient(env.URL, env.BotToken, nil)
-	s := newSender(rest, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := testSender(rest, env.ChannelID)
 
 	root := postAs(t, env, env.HumanToken, Post{ChannelID: env.ChannelID, Message: "a question"})
 
@@ -596,7 +597,7 @@ func TestE2ESendPostsAndThreads(t *testing.T) {
 func TestE2ESendChunksLongReplyIntoOneThread(t *testing.T) {
 	env := requireE2E(t)
 	rest := newRESTClient(env.URL, env.BotToken, nil)
-	s := newSender(rest, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := testSender(rest, env.ChannelID)
 
 	long := strings.TrimRight(strings.Repeat("word ", maxPostRunes/2), " ")
 	result, err := s.Send(context.Background(), channel.OutboundMessage{ChatID: env.ChannelID, Text: long})
@@ -668,4 +669,58 @@ func findBotReplyUnder(t *testing.T, rest *restClient, env e2eEnv, rootID string
 		}
 	}
 	return ""
+}
+
+func TestE2EPolicyTools(t *testing.T) {
+	env := requireE2E(t)
+	box, err := secretbox.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealed, err := box.Seal([]byte(env.BotToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+	grants, err := json.Marshal([]ChannelPermission{{ChannelID: env.ChannelID, AllowThreadReplies: true, AllowChannelPosts: true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := json.Marshal(installConfig{AppID: testAppID, ServerURL: env.URL, BotUserID: env.BotUserID, AccessTokenEncrypted: base64Std(string(sealed)), ChannelPolicy: grants})
+	if err != nil {
+		t.Fatal(err)
+	}
+	inst := db.ChannelInstallation{Config: cfg}
+	service := InstallService{box: box, logger: slog.Default()}
+	store := fixturePolicy(env.ChannelID, true, true)
+	listing, err := service.CallTool(t.Context(), store, inst, inst.ID, "list_channels", nil)
+	if err != nil || !strings.Contains(listing, env.ChannelID) || !strings.Contains(listing, `"member":true`) || strings.Contains(listing, env.BotToken) {
+		t.Fatal("failed to list bot channels", err)
+	}
+	call := func(tool, key, id string, allow bool) string {
+		t.Helper()
+		result, err := service.CallTool(t.Context(), store, inst, inst.ID, tool, map[string]string{key: id, "message": "Channel policy check"})
+		if (err == nil) != allow {
+			t.Fatalf("%s allowed=%t: %v", tool, allow, err)
+		}
+		if !allow {
+			return ""
+		}
+		var response struct {
+			IDs []string `json:"post_ids"`
+		}
+		if json.Unmarshal([]byte(result), &response) != nil || len(response.IDs) != 1 {
+			t.Fatal("missing post id")
+		}
+		return response.IDs[0]
+	}
+	root := call("post_to_channel", "channel_id", env.ChannelID, true)
+	nested := call("reply_in_thread", "post_id", root, true)
+	second := call("reply_in_thread", "post_id", nested, true)
+	post, err := newRESTClient(env.URL, env.BotToken, nil).GetPost(t.Context(), second)
+	if err != nil || post.RootID != root || post.ChannelID != env.ChannelID {
+		t.Fatal("reply did not reach original thread", err)
+	}
+	store.config = fixturePolicy(env.ChannelID, false, true).config
+	call("reply_in_thread", "post_id", nested, false)
+	call("post_to_channel", "channel_id", env.DMChannelID, false)
 }

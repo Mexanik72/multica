@@ -1469,7 +1469,27 @@
   "mattermost": {
     "section_title": "Mattermost",
     "server_url_label": "서버 URL",
-    "access_token_label": "봇 액세스 토큰"
+    "access_token_label": "봇 액세스 토큰",
+    "policy": {
+      "title": "채널 권한",
+      "channel": "채널",
+      "threads": "스레드 답글",
+      "posts": "새 채널 메시지",
+      "add": "채널 추가",
+      "remove": "{{channel}} 삭제",
+      "legacy": "권한이 설정되지 않았습니다. 봇은 멘션에만 답할 수 있습니다. 저장하면 선택한 채널에서만 답할 수 있습니다.",
+      "empty": "허용된 채널이 없습니다. 다이렉트 메시지는 계속 사용할 수 있습니다.",
+      "missing": "봇이 더 이상 채널에 없습니다",
+      "offline": "Mattermost에 연결할 수 없습니다. 권한은 취소할 수 있습니다.",
+      "load_error": "권한을 불러오지 못했습니다.",
+      "save_error": "권한을 저장하지 못했습니다. 다시 시도하세요.",
+      "refused": "{{channel}}에서 마지막으로 차단된 답글",
+      "denied_channel": "허용되지 않은 채널",
+      "denied_threads": "스레드 답글이 꺼져 있습니다",
+      "denied_posts": "새 메시지가 꺼져 있습니다",
+      "denied_length": "긴 답글에는 스레드 권한이 필요합니다",
+      "denied_unknown": "권한을 확인하지 못했습니다"
+    }
   },
   "telegram": {
     "section_title": "Telegram",

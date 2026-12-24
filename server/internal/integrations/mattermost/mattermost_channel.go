@@ -22,6 +22,7 @@ import (
 // per active installation and owns the lease and reconnect lifecycle; Connect
 // blocks on the receive loop until the link ends.
 type mattermostChannel struct {
+	policy       deliveryPolicy
 	appID        string
 	serverURL    string
 	botUserID    string
@@ -89,7 +90,7 @@ func (c *mattermostChannel) Disconnect(ctx context.Context) error { return nil }
 // Send posts an outbound reply with this installation's token, reusing the
 // shared sender (chunking, threading).
 func (c *mattermostChannel) Send(ctx context.Context, out channel.OutboundMessage) (channel.SendResult, error) {
-	return newSender(c.rest, c.logger).Send(ctx, out)
+	return newSender(c.rest, c.policy).Send(ctx, out)
 }
 
 // Connect dials the event stream, authenticates, and runs the receive loop
@@ -263,7 +264,7 @@ func (c *mattermostChannel) dispatchPosted(ctx context.Context, frame wsFrame) e
 	}
 	if msg.Type != channel.MsgTypeText && !(c.acceptsMedia && msg.Type == channel.MsgTypeFile) {
 		if msg.Source.ChatType == channel.ChatTypeP2P || msg.AddressedToBot {
-			c.notifyUnsupported(ctx, post)
+			c.notifyUnsupported(ctx, msg)
 		}
 		return nil
 	}
@@ -317,25 +318,19 @@ func (c *mattermostChannel) notifyIssueDispatchError(msg channel.InboundMessage)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), issueErrorReplyTimeout)
 		defer cancel()
-		if _, err := c.rest.CreatePost(ctx, Post{
-			ChannelID: msg.Source.ChatID,
-			RootID:    replyRoot(msg.Source.ThreadID, msg.MessageID),
-			Message:   issueDispatchFailedText,
-		}); err != nil {
+		if _, err := c.notice(ctx, msg, issueDispatchFailedText); err != nil {
 			c.logger.WarnContext(ctx, "mattermost: issue dispatch-error reply failed", "error", err)
 		}
 	}()
 }
 
-// notifyUnsupported tells an interacting sender their non-text post is not
-// handled yet, threaded so the notice stays attached in a busy channel.
-// Best-effort; failures are logged only.
-func (c *mattermostChannel) notifyUnsupported(ctx context.Context, post Post) {
-	if _, err := c.rest.CreatePost(ctx, Post{
-		ChannelID: post.ChannelID,
-		RootID:    replyRoot(post.RootID, post.ID),
-		Message:   msgUnsupportedType,
-	}); err != nil {
+func (c *mattermostChannel) notice(ctx context.Context, msg channel.InboundMessage, text string) (channel.SendResult, error) {
+	msg.Source.ThreadID = replyRoot(msg.Source.ThreadID, msg.MessageID)
+	return newSender(c.rest, c.policy).reply(ctx, msg, text)
+}
+
+func (c *mattermostChannel) notifyUnsupported(ctx context.Context, msg channel.InboundMessage) {
+	if _, err := c.notice(ctx, msg, msgUnsupportedType); err != nil {
 		c.logger.WarnContext(ctx, "mattermost: unsupported-type notice failed", "error", err)
 	}
 }
@@ -451,6 +446,7 @@ func (c *rootAuthorCache) put(key string, value bool) {
 // ChannelDeps are the shared dependencies the Mattermost Factory closes over.
 // The engine inbound handler is supplied per-build via channel.Config.Handler.
 type ChannelDeps struct {
+	Policy       PolicyStore
 	Decrypt      Decrypter
 	Logger       *slog.Logger
 	AcceptsMedia bool
@@ -493,6 +489,7 @@ func newMattermostFactory(deps ChannelDeps) channel.Factory {
 			return nil, errors.New("mattermost: installation has no bot user id")
 		}
 		return &mattermostChannel{
+			policy:       deliveryPolicy{store: deps.Policy, id: cfg.ID, appID: ic.AppID},
 			appID:        ic.AppID,
 			serverURL:    ic.ServerURL,
 			botUserID:    ic.BotUserID,

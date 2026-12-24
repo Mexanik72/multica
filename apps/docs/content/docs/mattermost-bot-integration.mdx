@@ -42,11 +42,41 @@ Multica calls your server to verify the token, confirms the account is a bot, en
 
 The server URL is stored with the installation, so two agents can be connected to bots on two different Mattermost deployments in the same Multica workspace.
 
+## 3. Set channel permissions
+
+Open **Settings → Channels → Mattermost → Channel permissions** next to the agent, or open **Channels** on the agent page. A workspace owner or admin can add channels by name, set both switches independently, remove channels and save. Other members have read-only access. The picker shows channels the bot belongs to. Multica saves the channel ID, so a rename keeps the same permissions.
+
+New connections start with an empty list. Unlisted channels and rows with both switches off allow no posts, including command confirmations and attachment notices. Direct replies and the shared notification bot's direct messages are unaffected. The policy controls delivery, so an incoming mention can still start a run. Check the latest blocked reply in the permissions dialog.
+
+- **Thread replies** lets the bot answer mentions in their thread, including a new thread under a top-level post.
+- **New channel posts** lets the bot start posts. With only this switch on, a top-level mention gets a new channel post. A mention inside a thread gets no reply.
+- With both switches on, mentions still get threaded replies. Long posts continue in a thread. If threads are off, shorten the message to 3,800 characters or fewer before sending.
+
+### Send from issues, autopilots and chats
+
+Supported runtimes receive the built-in `multica-mattermost` MCP server for runs with an active bot. Multica identifies the agent and workspace from the run token. The bot token stays on the server.
+
+- `list_channels()` lists configured channels and available actions.
+- `reply_in_thread(post_id, message)` looks up the post and replies under its thread root.
+- `post_to_channel(channel_id, message)` starts a new channel post.
+
+If a connection drops during delivery, check Mattermost before trying again. The server does not retry the post.
+
+<Callout type="warning">
+A separate writable Mattermost MCP server or another Mattermost token available to the agent bypasses these restrictions. Remove those credentials if every send must follow this policy.
+</Callout>
+
+### Upgrade
+
+Update all API replicas first, then the web client and daemons. Daemon `sha-e06b6444` needs an update to deliver the tools automatically. Start a new run. Containerized Hermes must be able to reach the daemon's configured Multica URL.
+
+Existing connections without a saved policy keep responding to incoming mentions. Explicit sends stay disabled until you save permissions. Saving an empty list also stops channel replies. Reconnecting the same bot preserves its policy. Changing the bot or server starts with an empty list.
+
 ## First use and account binding
 
 The first time a member messages the bot, it sends a single-use Multica account-binding link. Open it, sign in to the same Multica workspace, then return to Mattermost and send the message again. The link expires after 15 minutes; message the bot again to get a new link.
 
-In a channel, the bot never posts the bearer link publicly. It asks the sender to open a direct message first.
+When channel replies are allowed, the bot asks the sender to open a DM. It only sends binding links in DMs.
 
 Only current workspace members can use the bot. Membership is checked again for every message.
 
@@ -77,7 +107,7 @@ These are Multica message commands, typed as ordinary message text. They are not
 
 ### Replies and supported content
 
-The bot replies in the thread the request came from, renders the agent's Markdown natively, and splits long replies under the server's maximum post size. The reply is posted once the agent finishes rather than streamed.
+Once the agent finishes, the bot posts the permitted reply as Markdown.
 
 When you mention the bot in a channel thread, Multica imports files from your message and the first post in the thread. You can send just the mention if the first post already contains the context or files. Direct messages also accept files. Multica imports up to 10 distinct files per request, with a 20 MiB limit per file. The bot replies with text.
 
@@ -141,7 +171,7 @@ down is a complete cleanup.
 
 - **Bot cannot be verified**: first check the server URL and the API server's network or proxy. Generate a new token only when Mattermost itself rejects the current one — the error message distinguishes the two cases.
 - **"This token belongs to a user account"**: you pasted a personal access token. Create a bot account and use its token.
-- **No reply in a channel**: confirm the bot is a member of that channel, and that the message `@`-mentions it or is a reply in a thread the bot started.
+- **No reply in a channel**: confirm the bot is a member of that channel, and that the message `@`-mentions it or is a reply in a thread the bot started. Open **Channel permissions** to check the last blocked reply and the switches for that channel.
 - **`@channel` does not trigger the bot**: this is deliberate. The bot answers only its own name, so a broadcast mention does not page every bot in the channel.
 - **Binding link expired**: send the bot another direct message and use the newest link.
 - **Bot does not run**: check whether the agent is archived and whether its [runtime](/daemon-runtimes) is online.

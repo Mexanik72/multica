@@ -652,7 +652,11 @@ func (p *daemonSessionMCPProxy) forwardAppsGateway(w http.ResponseWriter, r *htt
 		req.Header.Set(k, v)
 	}
 
-	resp, err := p.httpClient.Do(req)
+	client := *p.httpClient
+	if route.serverName == mattermostServer {
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		if p.logger != nil {
 			p.logger.Warn("session MCP proxy forward failed", "task_id", taskID, "server", route.serverName, "error", err)

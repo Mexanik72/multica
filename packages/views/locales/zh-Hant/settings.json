@@ -1633,7 +1633,27 @@
   "mattermost": {
     "section_title": "Mattermost",
     "server_url_label": "伺服器 URL",
-    "access_token_label": "機器人存取權杖"
+    "access_token_label": "機器人存取權杖",
+    "policy": {
+      "title": "頻道權限",
+      "channel": "頻道",
+      "threads": "在討論串中回覆",
+      "posts": "在頻道發新訊息",
+      "add": "新增頻道",
+      "remove": "移除 {{channel}}",
+      "legacy": "尚未設定權限。機器人只能回覆提及。儲存後，機器人只能在選取的頻道回覆。",
+      "empty": "沒有允許的頻道。仍可使用私訊。",
+      "missing": "機器人已不在頻道中",
+      "offline": "無法連線至 Mattermost，仍可撤銷權限。",
+      "load_error": "無法載入權限。",
+      "save_error": "無法儲存權限，請重試。",
+      "refused": "在 {{channel}} 中上次遭封鎖的回覆",
+      "denied_channel": "未允許此頻道",
+      "denied_threads": "未允許在討論串中回覆",
+      "denied_posts": "未允許發新訊息",
+      "denied_length": "長回覆需要討論串回覆權限",
+      "denied_unknown": "無法驗證權限"
+    }
   },
   "telegram": {
     "section_title": "Telegram",

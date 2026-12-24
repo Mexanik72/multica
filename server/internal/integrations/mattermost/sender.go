@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
@@ -41,14 +40,16 @@ const maxPostRunes = 3800
 // installation identity is resolved per message by the Router.
 type sender struct {
 	rest   *restClient
-	logger *slog.Logger
+	policy deliveryPolicy
 }
 
-func newSender(rest *restClient, logger *slog.Logger) *sender {
-	if logger == nil {
-		logger = slog.Default()
-	}
-	return &sender{rest: rest, logger: logger}
+func newSender(rest *restClient, policy deliveryPolicy) *sender {
+	return &sender{rest: rest, policy: policy}
+}
+
+func (s *sender) reply(ctx context.Context, msg channel.InboundMessage, text string) (channel.SendResult, error) {
+	_, _, thread := mattermostSessionRouting(msg)
+	return s.deliver(ctx, channel.OutboundMessage{ChatID: msg.Source.ChatID, Text: text, ThreadID: thread}, &replyOrigin{kind: msg.Source.ChatType, messageID: msg.MessageID})
 }
 
 // Send delivers a text reply, chunked under the per-post cap. Mattermost
@@ -59,6 +60,10 @@ func newSender(rest *restClient, logger *slog.Logger) *sender {
 // provenance for each one; MessageID holds the last, which is the anchor a
 // follow-up would thread under.
 func (s *sender) Send(ctx context.Context, out channel.OutboundMessage) (channel.SendResult, error) {
+	return s.deliver(ctx, out, nil)
+}
+
+func (s *sender) deliver(ctx context.Context, out channel.OutboundMessage, origin *replyOrigin) (channel.SendResult, error) {
 	if s.rest == nil {
 		return channel.SendResult{}, errors.New("mattermost: api client not configured")
 	}
@@ -77,8 +82,18 @@ func (s *sender) Send(ctx context.Context, out channel.OutboundMessage) (channel
 	}
 
 	var ids []string
-	for _, chunk := range chunkMessage(out.Text, maxPostRunes) {
-		created, err := s.rest.CreatePost(ctx, Post{
+	chunks := chunkMessage(out.Text, maxPostRunes)
+	for i, chunk := range chunks {
+		var err error
+		root, err = s.policy.authorize(ctx, out.ChatID, root, origin, len(chunks) > 1)
+		if err != nil {
+			s.policy.recordRefusal(ctx, out.ChatID, origin, err)
+			return channel.SendResult{MessageIDs: ids}, err
+		}
+		if i > 0 && root == "" {
+			return channel.SendResult{MessageIDs: ids}, errThread
+		}
+		created, err := s.rest.createPost(ctx, Post{
 			ChannelID: out.ChatID,
 			RootID:    root,
 			Message:   chunk,

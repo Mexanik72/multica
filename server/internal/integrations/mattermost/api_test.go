@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -59,14 +60,14 @@ func TestRESTClientErrorClassification(t *testing.T) {
 		status     int
 		body       string
 		wantStatus int
-		wantMsg    string
+		sensitive  string
 	}{
 		{
 			name:       "structured mattermost error",
 			status:     http.StatusUnauthorized,
 			body:       `{"id":"api.context.session_expired","message":"Invalid or expired session"}`,
 			wantStatus: http.StatusUnauthorized,
-			wantMsg:    "Invalid or expired session",
+			sensitive:  "Invalid or expired session",
 		},
 		{
 			// A reverse proxy in front of Mattermost may return plain text.
@@ -74,7 +75,7 @@ func TestRESTClientErrorClassification(t *testing.T) {
 			status:     http.StatusBadGateway,
 			body:       "upstream unavailable",
 			wantStatus: http.StatusBadGateway,
-			wantMsg:    "upstream unavailable",
+			sensitive:  "upstream unavailable",
 		},
 	}
 	for _, tc := range tests {
@@ -96,8 +97,8 @@ func TestRESTClientErrorClassification(t *testing.T) {
 			if !errors.As(err, &ae) {
 				t.Fatalf("error %v is not an *apiError", err)
 			}
-			if !strings.Contains(ae.Message, tc.wantMsg) {
-				t.Errorf("message = %q, want it to contain %q", ae.Message, tc.wantMsg)
+			if strings.Contains(fmt.Sprintf("%#v", ae), tc.sensitive) || strings.Contains(err.Error(), tc.sensitive) {
+				t.Error("raw provider error retained")
 			}
 		})
 	}
@@ -167,7 +168,7 @@ func TestRESTClientCreateAndUpdatePost(t *testing.T) {
 	defer srv.Close()
 
 	c := newRESTClient(srv.URL, "tok", srv.Client())
-	got, err := c.CreatePost(context.Background(), Post{ChannelID: "c1", Message: "hi", RootID: "r1"})
+	got, err := c.createPost(context.Background(), Post{ChannelID: "c1", Message: "hi", RootID: "r1"})
 	if err != nil {
 		t.Fatalf("CreatePost: %v", err)
 	}

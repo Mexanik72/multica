@@ -1633,7 +1633,27 @@
   "mattermost": {
     "section_title": "Mattermost",
     "server_url_label": "服务器 URL",
-    "access_token_label": "机器人访问令牌"
+    "access_token_label": "机器人访问令牌",
+    "policy": {
+      "title": "频道权限",
+      "channel": "频道",
+      "threads": "在话题中回复",
+      "posts": "在频道中新发消息",
+      "add": "添加频道",
+      "remove": "移除 {{channel}}",
+      "legacy": "尚未设置权限。机器人只能回复提及。保存后，机器人只能在选定的频道回复。",
+      "empty": "未允许任何频道。私信仍可用。",
+      "missing": "机器人已不在频道中",
+      "offline": "无法连接 Mattermost，仍可撤销权限。",
+      "load_error": "无法加载权限。",
+      "save_error": "无法保存权限，请重试。",
+      "refused": "在 {{channel}} 中上次被拦截的回复",
+      "denied_channel": "未允许此频道",
+      "denied_threads": "未允许在话题中回复",
+      "denied_posts": "未允许新发消息",
+      "denied_length": "长回复需要话题回复权限",
+      "denied_unknown": "无法验证权限"
+    }
   },
   "telegram": {
     "section_title": "Telegram",

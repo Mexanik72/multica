@@ -19,6 +19,7 @@ import {
   EMPTY_TELEGRAM_INSTALLATION,
   EMPTY_LIST_TELEGRAM_INSTALLATIONS_RESPONSE,
   EMPTY_REDEEM_TELEGRAM_BINDING_TOKEN_RESPONSE,
+  MattermostPolicySchema,
   MattermostInstallationSchema,
   ListMattermostInstallationsResponseSchema,
   RedeemMattermostBindingTokenResponseSchema,
@@ -3459,5 +3460,36 @@ describe("IssueWaitingSummaryRowSchema", () => {
     expect(blockerRow.agent_id).toBe("");
     // Unknown/system-only condition shapes catch cleanly to null while waiting_source drives the badge label.
     expect(blockerRow.condition).toBeNull();
+  });
+});
+
+describe("Mattermost channel policy", () => {
+  it("keeps a legacy connection distinct from an empty list", () => {
+    for (const configured of [false, true]) {
+      expect(
+        MattermostPolicySchema.parse({
+          configured,
+          channels: [],
+          available: [],
+        }).configured,
+      ).toBe(configured);
+    }
+  });
+
+  it.each([
+    null,
+    {},
+    { configured: true, channels: "bad" },
+    {
+      configured: true,
+      channels: [{ channel_id: "a", allow_thread_replies: "false" }],
+      available: [],
+    },
+  ])("does not turn a malformed policy into an editable list", (data) => {
+    expect(
+      parseWithFallback(data, MattermostPolicySchema, null, {
+        endpoint: "policy",
+      }),
+    ).toBeNull();
   });
 });

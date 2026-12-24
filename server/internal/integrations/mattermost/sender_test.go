@@ -127,7 +127,7 @@ func itoa(n int) string {
 func TestSenderSend(t *testing.T) {
 	t.Run("posts into the channel", func(t *testing.T) {
 		rec := newPostRecorder(t)
-		s := newSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), nil)
+		s := testSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), "chan1")
 		result, err := s.Send(context.Background(), channel.OutboundMessage{ChatID: "chan1", Text: "hello"})
 		if err != nil {
 			t.Fatalf("Send: %v", err)
@@ -150,7 +150,7 @@ func TestSenderSend(t *testing.T) {
 
 	t.Run("threads under ThreadID", func(t *testing.T) {
 		rec := newPostRecorder(t)
-		s := newSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), nil)
+		s := testSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), "chan1")
 		if _, err := s.Send(context.Background(), channel.OutboundMessage{
 			ChatID: "chan1", Text: "reply", ThreadID: "root7",
 		}); err != nil {
@@ -163,7 +163,7 @@ func TestSenderSend(t *testing.T) {
 
 	t.Run("falls back to ReplyTo when no thread is established", func(t *testing.T) {
 		rec := newPostRecorder(t)
-		s := newSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), nil)
+		s := testSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), "chan1")
 		if _, err := s.Send(context.Background(), channel.OutboundMessage{
 			ChatID: "chan1", Text: "reply", ReplyTo: "post3",
 		}); err != nil {
@@ -176,7 +176,7 @@ func TestSenderSend(t *testing.T) {
 
 	t.Run("later chunks join the thread the first one anchored", func(t *testing.T) {
 		rec := newPostRecorder(t)
-		s := newSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), nil)
+		s := testSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), "chan1")
 		long := strings.Repeat("x", maxPostRunes+500)
 		result, err := s.Send(context.Background(), channel.OutboundMessage{ChatID: "chan1", Text: long})
 		if err != nil {
@@ -202,7 +202,7 @@ func TestSenderSend(t *testing.T) {
 
 	t.Run("refuses to post nothing", func(t *testing.T) {
 		rec := newPostRecorder(t)
-		s := newSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), nil)
+		s := testSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), "chan1")
 		for _, text := range []string{"", "   \n  "} {
 			if _, err := s.Send(context.Background(), channel.OutboundMessage{ChatID: "c", Text: text}); err == nil {
 				t.Errorf("Send(%q) succeeded, want an error", text)
@@ -215,7 +215,7 @@ func TestSenderSend(t *testing.T) {
 
 	t.Run("requires a channel id", func(t *testing.T) {
 		rec := newPostRecorder(t)
-		s := newSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), nil)
+		s := testSender(newRESTClient(rec.server.URL, "tok", rec.server.Client()), "chan1")
 		if _, err := s.Send(context.Background(), channel.OutboundMessage{Text: "hi"}); err == nil {
 			t.Fatal("Send with no channel id succeeded, want an error")
 		}
@@ -235,7 +235,7 @@ func TestSenderSend(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		s := newSender(newRESTClient(srv.URL, "tok", srv.Client()), nil)
+		s := testSender(newRESTClient(srv.URL, "tok", srv.Client()), "chan1")
 		result, err := s.Send(context.Background(), channel.OutboundMessage{
 			ChatID: "chan1", Text: strings.Repeat("x", maxPostRunes+500),
 		})
@@ -249,7 +249,7 @@ func TestSenderSend(t *testing.T) {
 	})
 
 	t.Run("without a client", func(t *testing.T) {
-		s := newSender(nil, nil)
+		s := newSender(nil, deliveryPolicy{})
 		if _, err := s.Send(context.Background(), channel.OutboundMessage{ChatID: "c", Text: "hi"}); err == nil {
 			t.Fatal("Send with no client succeeded, want an error")
 		}

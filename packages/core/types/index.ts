@@ -397,6 +397,8 @@ export type {
   RedeemTelegramBindingTokenResponse,
 } from "./telegram";
 export type {
+  MattermostChannelPermission,
+  MattermostPolicy,
   MattermostInstallation,
   ListMattermostInstallationsResponse,
   RegisterMattermostRequest,

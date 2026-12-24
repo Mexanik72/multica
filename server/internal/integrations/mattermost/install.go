@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -53,7 +54,7 @@ var (
 // interface-shaped so tests inject a fake (same adapter pattern as Slack).
 type installQueries interface {
 	WithTx(tx pgx.Tx) installQueries
-	UpsertChannelInstallation(ctx context.Context, arg db.UpsertChannelInstallationParams) (db.ChannelInstallation, error)
+	UpsertMattermostInstallation(ctx context.Context, arg db.UpsertMattermostInstallationParams) (db.ChannelInstallation, error)
 	ReclaimDeadChannelInstallationByAppID(ctx context.Context, arg db.ReclaimDeadChannelInstallationByAppIDParams) (pgtype.UUID, error)
 	GetChannelInstallationOwnerByAppID(ctx context.Context, arg db.GetChannelInstallationOwnerByAppIDParams) (db.GetChannelInstallationOwnerByAppIDRow, error)
 	ListChannelInstallationsByWorkspace(ctx context.Context, arg db.ListChannelInstallationsByWorkspaceParams) ([]db.ChannelInstallation, error)
@@ -138,6 +139,9 @@ func (s *InstallService) Register(ctx context.Context, p RegisterParams) (db.Cha
 	if err != nil {
 		return db.ChannelInstallation{}, fmt.Errorf("mattermost getMe: %w", classifyCredentialVerificationError(err))
 	}
+	if strings.Contains(me.ID, token) || strings.Contains(me.Username, token) {
+		return db.ChannelInstallation{}, ErrCredentialsRejected
+	}
 	if me.ID == "" {
 		return db.ChannelInstallation{}, fmt.Errorf("%w: response carried no user id", ErrCredentialsRejected)
 	}
@@ -154,6 +158,7 @@ func (s *InstallService) Register(ctx context.Context, p RegisterParams) (db.Cha
 	}
 	appID := installationKey(serverURL, me.ID)
 	cfgJSON, err := json.Marshal(installConfig{
+		ChannelPolicy:        json.RawMessage("[]"),
 		AppID:                appID,
 		ServerURL:            serverURL,
 		BotUserID:            me.ID,
@@ -219,10 +224,9 @@ func (s *InstallService) persistInstall(ctx context.Context, p installPersist) (
 		return db.ChannelInstallation{}, fmt.Errorf("reclaim dead mattermost installation: %w", err)
 	}
 
-	inst, err := qtx.UpsertChannelInstallation(ctx, db.UpsertChannelInstallationParams{
+	inst, err := qtx.UpsertMattermostInstallation(ctx, db.UpsertMattermostInstallationParams{
 		WorkspaceID:     p.wsID,
 		AgentID:         p.agentID,
-		ChannelType:     string(TypeMattermost),
 		Config:          p.configJSON,
 		InstallerUserID: p.installerID,
 	})

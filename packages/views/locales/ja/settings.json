@@ -1633,7 +1633,27 @@
   "mattermost": {
     "section_title": "Mattermost",
     "server_url_label": "サーバー URL",
-    "access_token_label": "Bot のアクセストークン"
+    "access_token_label": "Bot のアクセストークン",
+    "policy": {
+      "title": "チャンネルの権限",
+      "channel": "チャンネル",
+      "threads": "スレッドへの返信",
+      "posts": "チャンネルへの新規投稿",
+      "add": "チャンネルを追加",
+      "remove": "{{channel}} を削除",
+      "legacy": "権限は未設定です。ボットはメンションにのみ返信できます。保存後は選択したチャンネルでのみ返信できます。",
+      "empty": "許可されたチャンネルはありません。ダイレクトメッセージは引き続き使えます。",
+      "missing": "ボットはチャンネルに参加していません",
+      "offline": "Mattermost に接続できません。権限の取り消しは可能です。",
+      "load_error": "権限を読み込めませんでした。",
+      "save_error": "権限を保存できませんでした。もう一度お試しください。",
+      "refused": "{{channel}} で最後に拒否された返信",
+      "denied_channel": "許可されていないチャンネル",
+      "denied_threads": "スレッドへの返信は禁止されています",
+      "denied_posts": "新規投稿は禁止されています",
+      "denied_length": "長い返信にはスレッドの権限が必要です",
+      "denied_unknown": "権限を確認できませんでした"
+    }
   },
   "telegram": {
     "section_title": "Telegram",

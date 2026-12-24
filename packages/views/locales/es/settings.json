@@ -1644,7 +1644,27 @@
   "mattermost": {
     "section_title": "Mattermost",
     "server_url_label": "URL del servidor",
-    "access_token_label": "Token de acceso del bot"
+    "access_token_label": "Token de acceso del bot",
+    "policy": {
+      "title": "Permisos de canales",
+      "channel": "Canal",
+      "threads": "Respuestas en hilos",
+      "posts": "Nuevos mensajes en el canal",
+      "add": "Añadir canal",
+      "remove": "Quitar {{channel}}",
+      "legacy": "Permisos sin configurar. El bot solo responde a menciones. Al guardar, solo podrá responder en los canales elegidos.",
+      "empty": "No hay canales permitidos. Los mensajes directos siguen funcionando.",
+      "missing": "El bot ya no está en el canal",
+      "offline": "Mattermost no está disponible. Aún puedes revocar permisos.",
+      "load_error": "No se pudieron cargar los permisos.",
+      "save_error": "No se pudieron guardar los permisos. Vuelve a intentarlo.",
+      "refused": "Última respuesta bloqueada en {{channel}}",
+      "denied_channel": "Canal no permitido",
+      "denied_threads": "Respuestas en hilos desactivadas",
+      "denied_posts": "Nuevos mensajes desactivados",
+      "denied_length": "Las respuestas largas requieren permisos de hilo",
+      "denied_unknown": "No se pudieron verificar los permisos"
+    }
   },
   "telegram": {
     "section_title": "Telegram",

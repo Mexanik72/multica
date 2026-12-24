@@ -8,6 +8,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { AppLink, useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
+import { MattermostPolicyDialog } from "./mattermost-policy-dialog";
 import { ChannelConnectDialog } from "./channel-connect-dialog";
 import { ChannelDisconnectDialog } from "./channel-disconnect-dialog";
 import { IntegrationChannelIcon } from "./integration-channel-icon";
@@ -113,21 +114,42 @@ export function ChannelsTab() {
                     {t(($) => $.integrations.status_loading)}
                   </span>
                 ) : connectedAgents.length || orphaned.length ? (
-                  connectedAgents.map((agent) => (
-                    <AppLink
-                      key={agent.id}
-                      href={`${paths.agentDetail(agent.id)}?view=channels`}
-                      className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-caption hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      <ActorAvatar
-                        actorType="agent"
-                        actorId={agent.id}
-                        size="xs"
-                        profileLink={false}
-                      />
-                      <span className="max-w-32 truncate">{agent.name}</span>
-                    </AppLink>
-                  ))
+                  connectedAgents.map((agent) => {
+                    const bot =
+                      id === "mattermost" &&
+                      connections.find(
+                        (entry) =>
+                          entry.channel === id &&
+                          entry.installation.agent_id === agent.id,
+                      );
+                    return (
+                      <div
+                        key={agent.id}
+                        className="flex min-w-0 flex-wrap items-center gap-1"
+                      >
+                        <AppLink
+                          href={`${paths.agentDetail(agent.id)}?view=channels`}
+                          className="flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-caption hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-ring"
+                        >
+                          <ActorAvatar
+                            actorType="agent"
+                            actorId={agent.id}
+                            size="xs"
+                            profileLink={false}
+                          />
+                          <span className="max-w-32 truncate">
+                            {agent.name}
+                          </span>
+                        </AppLink>
+                        {bot && bot.channel === "mattermost" && (
+                          <MattermostPolicyDialog
+                            installation={bot.installation}
+                            canEdit={isAdmin}
+                          />
+                        )}
+                      </div>
+                    );
+                  })
                 ) : !query.data?.configured && isAdmin ? (
                   <span className="text-caption text-muted-foreground">
                     {t(($) => $.channels.unavailable)}

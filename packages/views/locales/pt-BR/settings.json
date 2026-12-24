@@ -1661,7 +1661,27 @@
   "mattermost": {
     "section_title": "Mattermost",
     "server_url_label": "URL do servidor",
-    "access_token_label": "Token de acesso do bot"
+    "access_token_label": "Token de acesso do bot",
+    "policy": {
+      "title": "Permissões dos canais",
+      "channel": "Canal",
+      "threads": "Respostas em conversas",
+      "posts": "Novas mensagens no canal",
+      "add": "Adicionar canal",
+      "remove": "Remover {{channel}}",
+      "legacy": "Permissões não configuradas. O bot só responde a menções. Ao salvar, as respostas ficam restritas aos canais selecionados.",
+      "empty": "Nenhum canal permitido. As mensagens diretas continuam disponíveis.",
+      "missing": "O bot não está mais no canal",
+      "offline": "Mattermost indisponível. Você ainda pode revogar permissões.",
+      "load_error": "Não foi possível carregar as permissões.",
+      "save_error": "Não foi possível salvar. Tente de novo.",
+      "refused": "Última resposta bloqueada em {{channel}}",
+      "denied_channel": "Canal não permitido",
+      "denied_threads": "Respostas em conversas desativadas",
+      "denied_posts": "Novas mensagens desativadas",
+      "denied_length": "Respostas longas precisam de permissão para conversas",
+      "denied_unknown": "Não foi possível verificar as permissões"
+    }
   },
   "repositories": {
     "section_title": "Repositórios",

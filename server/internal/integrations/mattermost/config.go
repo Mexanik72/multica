@@ -42,11 +42,12 @@ const TypeMattermost channel.Type = "mattermost"
 // plaintext, mirroring Slack's bot_token_encrypted and Telegram's
 // bot_token_encrypted.
 type installConfig struct {
-	AppID                string `json:"app_id"`
-	ServerURL            string `json:"server_url"`
-	BotUserID            string `json:"bot_user_id"`
-	BotUsername          string `json:"bot_username,omitempty"`
-	AccessTokenEncrypted string `json:"access_token_encrypted"`
+	ChannelPolicy        json.RawMessage `json:"channel_policy,omitempty"`
+	AppID                string          `json:"app_id"`
+	ServerURL            string          `json:"server_url"`
+	BotUserID            string          `json:"bot_user_id"`
+	BotUsername          string          `json:"bot_username,omitempty"`
+	AccessTokenEncrypted string          `json:"access_token_encrypted"`
 }
 
 // credentials is the decoded, decrypted form the transports run on. The
@@ -146,6 +147,7 @@ func decodeCredentials(raw json.RawMessage, decrypt Decrypter) (credentials, err
 // PublicConfig is the non-secret subset of an installation config, safe to
 // surface on the management API (the encrypted token is never included).
 type PublicConfig struct {
+	AppID       string
 	ServerURL   string
 	BotUserID   string
 	BotUsername string
@@ -158,6 +160,7 @@ func DecodePublicConfig(raw json.RawMessage) PublicConfig {
 	var cfg installConfig
 	_ = json.Unmarshal(raw, &cfg)
 	return PublicConfig{
+		AppID:       cfg.AppID,
 		ServerURL:   cfg.ServerURL,
 		BotUserID:   cfg.BotUserID,
 		BotUsername: cfg.BotUsername,

@@ -3827,7 +3827,13 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// execution persona or workflow rules (MUL-11485).
 		agentInstructions = ""
 	}
+	var mattermostMCP bool
+	if !isQuickCreateClaim && h.MattermostInstall != nil {
+		_, err := h.Queries.GetActiveMattermostInstallation(r.Context(), db.GetActiveMattermostInstallationParams{WorkspaceID: agent.WorkspaceID, AgentID: agent.ID})
+		mattermostMCP = err == nil
+	}
 	resp.Agent = &TaskAgentData{
+		MattermostMCP:          mattermostMCP,
 		ID:                     uuidToString(agent.ID),
 		Name:                   agent.Name,
 		Instructions:           agentInstructions,

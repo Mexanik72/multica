@@ -5705,6 +5705,22 @@ export const EMPTY_REDEEM_TELEGRAM_BINDING_TOKEN_RESPONSE: RedeemTelegramBinding
   telegram_user_id: "",
 };
 
+export const MattermostPolicySchema = z.object({
+  configured: z.boolean(),
+  channels: z.array(z.object({
+    channel_id: z.string().min(1),
+    allow_thread_replies: z.boolean(),
+    allow_channel_posts: z.boolean(),
+  })),
+  available: z.array(z.object({ id: z.string().min(1), name: z.string() })),
+  unreachable: z.boolean().default(false),
+  last_refusal: z.object({
+    channel_id: z.string(),
+    reason: z.string().default("unavailable"),
+    at: z.string(),
+  }).optional(),
+});
+
 export const MattermostInstallationSchema = z.object({
   id: z.string(),
   workspace_id: z.string().default(""),

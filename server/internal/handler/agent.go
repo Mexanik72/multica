@@ -915,6 +915,7 @@ type TaskAgentData struct {
 	CustomEnv              map[string]string                 `json:"custom_env,omitempty"`
 	CustomArgs             []string                          `json:"custom_args,omitempty"`
 	RestrictedWorkspaceMCP []protocol.RestrictedWorkspaceMCP `json:"restricted_workspace_mcp,omitempty"`
+	MattermostMCP          bool                              `json:"mattermost_mcp,omitempty"`
 	WorkspaceMCPRelay      bool                              `json:"workspace_mcp_relay,omitempty"`
 	McpConfig              json.RawMessage                   `json:"mcp_config,omitempty"`
 	Model                  string                            `json:"model,omitempty"`

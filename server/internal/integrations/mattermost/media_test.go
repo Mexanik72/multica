@@ -72,8 +72,8 @@ func TestMediaImportStoresReadableZipWhenAnotherFileFails(t *testing.T) {
 	t.Setenv("LOCAL_UPLOAD_BASE_URL", "https://multica.example")
 	store := storage.NewLocalStorageFromEnv()
 	ledger := &recordingMediaLedger{}
-	resolver := NewMediaResolver(nil, store, ledger, nil, nil)
-	config, err := json.Marshal(installConfig{ServerURL: server.URL, AccessTokenEncrypted: base64.StdEncoding.EncodeToString([]byte("fixture-token"))})
+	resolver := NewMediaResolver(nil, store, ledger, nil, nil, fixturePolicy("channel", true, true))
+	config, err := json.Marshal(installConfig{AppID: testAppID, ServerURL: server.URL, AccessTokenEncrypted: base64.StdEncoding.EncodeToString([]byte("fixture-token"))})
 	if err != nil {
 		t.Fatal(err)
 	}

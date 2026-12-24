@@ -51,3 +51,17 @@ export interface RedeemMattermostBindingTokenResponse {
   installation_id: string;
   mattermost_user_id: string;
 }
+
+export interface MattermostChannelPermission {
+  channel_id: string;
+  allow_thread_replies: boolean;
+  allow_channel_posts: boolean;
+}
+
+export interface MattermostPolicy {
+  configured: boolean;
+  channels: MattermostChannelPermission[];
+  available: { id: string; name: string }[];
+  unreachable: boolean;
+  last_refusal?: { channel_id: string; reason: string; at: string };
+}

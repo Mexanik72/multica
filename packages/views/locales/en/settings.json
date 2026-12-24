@@ -1644,7 +1644,27 @@
   "mattermost": {
     "section_title": "Mattermost",
     "server_url_label": "Server URL",
-    "access_token_label": "Bot access token"
+    "access_token_label": "Bot access token",
+    "policy": {
+      "title": "Channel permissions",
+      "channel": "Channel",
+      "threads": "Thread replies",
+      "posts": "New channel posts",
+      "add": "Add channel",
+      "remove": "Remove {{channel}}",
+      "legacy": "Permissions not configured. The bot can reply to mentions only. Saving limits replies to the channels below.",
+      "empty": "No channels allowed. Direct messages still work.",
+      "missing": "Bot no longer in channel",
+      "offline": "Mattermost is unavailable. You can still revoke permissions.",
+      "load_error": "Could not load permissions.",
+      "save_error": "Could not save permissions. Try again.",
+      "refused": "Last blocked reply in {{channel}}",
+      "denied_channel": "Channel not allowed",
+      "denied_threads": "Thread replies are off",
+      "denied_posts": "New posts are off",
+      "denied_length": "Long replies need thread permissions",
+      "denied_unknown": "Could not verify permissions"
+    }
   },
   "telegram": {
     "section_title": "Telegram",

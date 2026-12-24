@@ -1051,22 +1051,13 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 	box := createTestProperty(t, map[string]any{"name": "FB" + uuid.NewString()[:8], "type": "checkbox"})
 	num := createTestProperty(t, map[string]any{"name": "FN" + uuid.NewString()[:8], "type": "number"})
 
-	// 54 padding issues at explicit ascending positions, then the matching
-	// issue at the highest position — genuinely beyond the 50-row first page
-	// (review round 3: without explicit positions everything ties at 0 and
-	// the created_at DESC tie-breaker put the target on page one).
-	setPosition := func(issueID string, position float64) {
-		t.Helper()
-		if _, err := testPool.Exec(context.Background(),
-			`UPDATE issue SET position = $1 WHERE id = $2`, position, issueID); err != nil {
-			t.Fatalf("set position: %v", err)
-		}
-	}
+	// ListIssues caps a page at 100. Keep unrelated workspace issues out of
+	// the result set while placing the target past the first 50 positions.
+	projectID := dbfx.Project(t, "Property filters")
 	for i := 0; i < 54; i++ {
-		setPosition(createPropertyTestIssue(t, fmt.Sprintf("filter pad %02d", i)), float64(i))
+		dbfx.Issue(t, fmt.Sprintf("filter pad %02d", i), testutil.Cols{"project_id": projectID, "position": i})
 	}
-	target := createPropertyTestIssue(t, "filter target beyond page one")
-	setPosition(target, 1000)
+	target := dbfx.Issue(t, "filter target beyond page one", testutil.Cols{"project_id": projectID, "position": 1000})
 	if w := setIssuePropertyRaw(t, target, sel.ID, hitID); w.Code != http.StatusOK {
 		t.Fatalf("seed select: %d %s", w.Code, w.Body.String())
 	}
@@ -1077,8 +1068,8 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 		t.Fatalf("seed checkbox: %d %s", w.Code, w.Body.String())
 	}
 
-	numLow := createPropertyTestIssue(t, "sort low")
-	numHigh := createPropertyTestIssue(t, "sort high")
+	numLow := dbfx.Issue(t, "sort low", testutil.Cols{"project_id": projectID})
+	numHigh := dbfx.Issue(t, "sort high", testutil.Cols{"project_id": projectID})
 	if w := setIssuePropertyRaw(t, numLow, num.ID, 1); w.Code != http.StatusOK {
 		t.Fatalf("seed low: %d %s", w.Code, w.Body.String())
 	}
@@ -1089,7 +1080,7 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 	listIssues := func(query string) []IssueResponse {
 		t.Helper()
 		w := httptest.NewRecorder()
-		testHandler.ListIssues(w, newRequest("GET", "/api/issues"+query, nil))
+		testHandler.ListIssues(w, newRequest("GET", "/api/issues"+query+"&project_id="+projectID, nil))
 		if w.Code != http.StatusOK {
 			t.Fatalf("ListIssues%s: expected 200, got %d: %s", query, w.Code, w.Body.String())
 		}
@@ -1142,7 +1133,7 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 	}
 
 	// Property sort: asc = low before high, valueless after both (missing last).
-	sorted := listIssues("?limit=200&sort=property:" + num.ID + "&direction=asc")
+	sorted := listIssues("?limit=100&sort=property:" + num.ID + "&direction=asc")
 	pos := ids(sorted)
 	lowIdx, lowOK := pos[numLow]
 	highIdx, highOK := pos[numHigh]
@@ -1153,7 +1144,7 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 	if !(lowIdx < highIdx && highIdx < padIdx) {
 		t.Fatalf("asc property sort order wrong: low=%d high=%d valueless=%d", lowIdx, highIdx, padIdx)
 	}
-	sorted = listIssues("?limit=200&sort=property:" + num.ID + "&direction=desc")
+	sorted = listIssues("?limit=100&sort=property:" + num.ID + "&direction=desc")
 	pos = ids(sorted)
 	if !(pos[numHigh] < pos[numLow] && pos[numLow] < pos[target]) {
 		t.Fatalf("desc property sort order wrong: high=%d low=%d valueless=%d", pos[numHigh], pos[numLow], pos[target])
@@ -1169,13 +1160,11 @@ func TestListIssuesPropertyFilterAndSort(t *testing.T) {
 		t.Fatalf("unknown-definition sort should fall back to position order, got empty")
 	}
 
-	// "No value" filter (the "__none__" sentinel): issues without the property
-	// match, the one explicitly set to `true` does not. limit=200 so the ~55
-	// matching issues (54 pad + numLow/numHigh, all without the checkbox) fit
-	// on one page — the 50-row default would hide numLow behind windowing.
+	// The larger page fits all 56 unset issues and the checked target
+	// when the filter includes both values.
 	noValueQuery := func(values ...string) string {
 		buf, _ := json.Marshal(map[string][]string{box.ID: values})
-		return "?limit=200&properties=" + url.QueryEscape(string(buf))
+		return "?limit=100&properties=" + url.QueryEscape(string(buf))
 	}
 	noneGot := ids(listIssues(noValueQuery("__none__")))
 	if _, present := noneGot[target]; present {

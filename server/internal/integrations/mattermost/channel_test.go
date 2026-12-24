@@ -162,7 +162,7 @@ func buildChannel(t *testing.T, f *fakeMattermost, handler channel.InboundHandle
 	if err != nil {
 		t.Fatal(err)
 	}
-	ch, err := newMattermostFactory(ChannelDeps{HTTPClient: f.server.Client()})(channel.Config{
+	ch, err := newMattermostFactory(ChannelDeps{Policy: fixturePolicy("chan1", true, true), HTTPClient: f.server.Client()})(channel.Config{
 		Type:    TypeMattermost,
 		Raw:     cfg,
 		Handler: handler,

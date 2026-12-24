@@ -23,6 +23,8 @@ import { ChannelChatDemo } from "@/components/demos/channel-chat-demo";
 | 清空當前 Chat 上下文 | `/clear [訊息]` | 私聊：`/clear [訊息]`；頻道/thread：`@Multica /clear [訊息]` | `/clear [訊息]` | `/clear [訊息]` | `/clear [訊息]` | `/clear [訊息]` | `/clear [訊息]` |
 | 連線方式 | 平臺長連線 | Socket Mode | Stream 模式 | 平臺長連線 | `getUpdates` 長輪詢 | WebSocket | iLink 長輪詢 |
 
+新連線的 Mattermost 機器人可以回覆私訊。請為每個機器人設定[頻道權限](/mattermost-bot-integration)，允許頻道回覆和指令確認。
+
 新連線目前只開放中國大陸版飛書；已有的國際版 Lark 連線仍可繼續使用和管理。
 
 每個 Bot 繫結一個 Multica AI 代理。需要在同一個聊天平臺中使用多個 AI 代理時，要分別連線多個 Bot。

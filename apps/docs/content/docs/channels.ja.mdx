@@ -23,6 +23,8 @@ import { ChannelChatDemo } from "@/components/demos/channel-chat-demo";
 | 現在の Chat のコンテキストをクリア | `/clear [メッセージ]` | DM: `/clear [メッセージ]`、チャンネル/スレッド: `@Multica /clear [メッセージ]` | `/clear [メッセージ]` | `/clear [メッセージ]` | `/clear [メッセージ]` | `/clear [メッセージ]` | `/clear [メッセージ]` |
 | 接続方式 | プラットフォームの常時接続 | Socket Mode | Stream モード | プラットフォームの常時接続 | `getUpdates` long polling | WebSocket | iLink ロングポーリング |
 
+新しい Mattermost ボットは DM に返信できます。チャンネルへの返信やコマンドの確認を許可するには、ボットごとに[チャンネルの権限](/mattermost-bot-integration)を設定します。
+
 新規接続は現在、中国本土版の Feishu でのみ利用できます。既存の国際版 Lark 接続は、引き続き利用および管理できます。
 
 各 Bot は 1 つの Multica エージェントに紐づきます。同じチャットプラットフォームで複数のエージェントを使う場合は、エージェントごとに Bot を接続してください。

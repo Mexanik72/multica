@@ -43,20 +43,13 @@ func (e *requestError) Error() string { return fmt.Sprintf("mattermost: %s reque
 
 func (e *requestError) Unwrap() error { return e.cause }
 
-// apiError is a non-2xx Mattermost API response. Mattermost returns a JSON
-// body with id / message / status_code on every error it generates itself; a
-// proxy in front of it may not, so Message falls back to the raw body.
+// Provider and proxy error bodies may echo credentials.
 type apiError struct {
 	StatusCode int
-	ID         string
-	Message    string
 }
 
 func (e *apiError) Error() string {
-	if e.Message == "" {
-		return fmt.Sprintf("mattermost api: http %d", e.StatusCode)
-	}
-	return fmt.Sprintf("mattermost api: http %d: %s", e.StatusCode, e.Message)
+	return fmt.Sprintf("mattermost api: http %d", e.StatusCode)
 }
 
 // statusOf reports the HTTP status an error carries, or 0 when it is not an
@@ -99,6 +92,10 @@ type restClient struct {
 func newRESTClient(base, token string, client *http.Client) *restClient {
 	if client == nil {
 		client = newHTTPClient(defaultTimeout)
+	} else {
+		copy := *client
+		copy.CheckRedirect = newHTTPClient(defaultTimeout).CheckRedirect
+		client = &copy
 	}
 	return &restClient{base: strings.TrimRight(base, "/"), token: token, client: client}
 }
@@ -157,24 +154,10 @@ const (
 	maxResponseBytes = 4 << 20
 	// maxDrainBytes bounds the read-to-EOF that lets the connection be reused.
 	maxDrainBytes = 64 << 10
-	// maxErrorBodyBytes bounds the error body quoted back to the operator.
-	maxErrorBodyBytes = 8 << 10
 )
 
 func decodeAPIError(resp *http.Response) error {
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
-	out := &apiError{StatusCode: resp.StatusCode}
-	var parsed struct {
-		ID      string `json:"id"`
-		Message string `json:"message"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err == nil && parsed.Message != "" {
-		out.ID = parsed.ID
-		out.Message = parsed.Message
-		return out
-	}
-	out.Message = strings.TrimSpace(string(raw))
-	return out
+	return &apiError{StatusCode: resp.StatusCode}
 }
 
 // User is the subset of the Mattermost user object the adapter reads.
@@ -193,6 +176,7 @@ type User struct {
 // collapses the older parent_id onto it.
 type Post struct {
 	ID        string         `json:"id,omitempty"`
+	DeleteAt  int64          `json:"delete_at,omitempty"`
 	CreateAt  int64          `json:"create_at,omitempty"`
 	UpdateAt  int64          `json:"update_at,omitempty"`
 	UserID    string         `json:"user_id,omitempty"`
@@ -242,11 +226,17 @@ func (c *restClient) GetPost(ctx context.Context, postID string) (Post, error) {
 	return p, err
 }
 
-// CreatePost publishes a message. RootID threads it under an existing post.
-func (c *restClient) CreatePost(ctx context.Context, p Post) (Post, error) {
+// createPost publishes a message. RootID threads it under an existing post.
+func (c *restClient) createPost(ctx context.Context, p Post) (Post, error) {
 	var created Post
 	err := c.do(ctx, http.MethodPost, "/posts", p, &created)
-	return created, err
+	if err != nil && statusOf(err) > 0 && statusOf(err) < 500 {
+		return Post{}, err
+	}
+	if err != nil || created.ID == "" || (c.token != "" && strings.Contains(created.ID, c.token)) {
+		return Post{}, errors.New("mattermost: delivery uncertain; the message may have been created. Check Mattermost before retrying")
+	}
+	return created, nil
 }
 
 // UpdatePost replaces a post's text. Not called in v1 — it is the primitive a

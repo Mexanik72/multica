@@ -98,6 +98,9 @@ func NewOutboundReplier(cfg OutboundReplierConfig) *OutboundReplier {
 // Reply routes each outcome to its user-visible message. Errors are logged,
 // not propagated: the replier runs detached from the inbound ACK path.
 func (r *OutboundReplier) Reply(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage, res engine.Result) {
+	if discussionFor(inst, msg).Valid {
+		return // An agent may choose to stay silent, including reactions.
+	}
 	switch res.Outcome {
 	case engine.OutcomeNeedsBinding:
 		if err := r.sendBindingPrompt(ctx, inst, msg, res); err != nil {
@@ -160,6 +163,9 @@ func (r *OutboundReplier) sendBindingPrompt(ctx context.Context, inst engine.Res
 	// Multica user. Ask the sender to open a direct chat first; only DM
 	// prompts carry a redeem token.
 	if msg.Source.ChatType == channel.ChatTypeGroup {
+		if row, ok := inst.Platform.(db.ChannelInstallation); ok && !DecodePublicConfig(row.Config).DirectMessages {
+			return r.post(ctx, inst, msg, "This action requires a linked Multica account. Ask a workspace admin to enable direct messages for linking.")
+		}
 		return r.post(ctx, inst, msg, msgBindingGroupHint)
 	}
 	sender := res.Sender

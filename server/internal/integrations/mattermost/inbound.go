@@ -28,6 +28,8 @@ type mattermostRawEvent struct {
 	// group DMs, which are team-independent.
 	TeamID  string   `json:"team_id,omitempty"`
 	FileIDs []string `json:"file_ids,omitempty"`
+	Command bool     `json:"command,omitempty"`
+	BotRoot string   `json:"bot_root,omitempty"`
 }
 
 // inboundParams is everything inboundFromPosted needs beyond the event itself.
@@ -38,6 +40,7 @@ type inboundParams struct {
 	botUserID         string
 	botUsername       string
 	rootAuthoredByBot bool
+	botRoot           string
 }
 
 // inboundFromPosted normalizes one Mattermost "posted" event. ok=false means
@@ -84,6 +87,8 @@ func inboundFromPosted(post Post, data postedData, p inboundParams) (channel.Inb
 		SenderName: senderDisplayName(data),
 		TeamID:     data.TeamID,
 		FileIDs:    post.FileIDs,
+		Command:    strings.HasPrefix(commandText, "/"),
+		BotRoot:    p.botRoot,
 	})
 
 	var reply *channel.ReplyCtx

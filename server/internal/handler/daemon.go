@@ -28,6 +28,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
+	"github.com/multica-ai/multica/server/internal/integrations/mattermost"
 	"github.com/multica-ai/multica/server/internal/integrations/slack"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
 	"github.com/multica-ai/multica/server/internal/logger"
@@ -4531,7 +4532,17 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// Web/Desktop/Mobile turns in an old channel-originated Chat have no
 		// snapshot and remain private to Multica after /new rotates the route.
 		delivery, deliveryErr := h.Queries.GetChannelTaskDelivery(r.Context(), task.ID)
+		var discussion string
 		if deliveryErr == nil {
+			if delivery.ChannelType == string(mattermost.TypeMattermost) {
+				discussion, err = mattermost.DiscussionPrompt(r.Context(), h.Queries, delivery, *task, agent)
+				if errors.Is(err, mattermost.ErrDiscussionRevoked) {
+					return resp, nil, nil, 0, 0, h.cancelClaimedTaskBeforeLaunch(r.Context(), task, taskfailure.ReasonInvalidTaskIdentity, "mattermost_discussion_revoked", "Mattermost discussion access revoked")
+				}
+				if err != nil {
+					return resp, nil, nil, 0, 0, h.rejectClaimSourceLoad(r.Context(), task, err, "Mattermost discussion", uuidToString(task.ID))
+				}
+			}
 			resp.ChatChannelType = delivery.ChannelType
 			resp.ChatType = delivery.ChatType
 			resp.ChatChannelDeliversFiles = h.channelDeliversFiles(delivery.ChannelType)
@@ -4844,6 +4855,13 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 					}
 				}
 				resp.ChatResumeMessage = &resume
+			}
+		}
+
+		if discussion != "" && strings.TrimSpace(resp.ChatMessage) != "" {
+			resp.ChatMessage = discussion + "\n" + resp.ChatMessage
+			if resp.ChatResumeMessage != nil && *resp.ChatResumeMessage != "" {
+				*resp.ChatResumeMessage = discussion + "\n" + *resp.ChatResumeMessage
 			}
 		}
 

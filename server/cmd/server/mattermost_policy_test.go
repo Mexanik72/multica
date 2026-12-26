@@ -57,8 +57,9 @@ func TestMattermostRunTools(t *testing.T) {
 	f.Member(t, f.WorkspaceID, f.UserID, "owner")
 	runtimeID := f.Runtime(t, "Tools")
 	agentID := f.Agent(t, "Tools", runtimeID)
+	issueID := f.Issue(t, "Discussion")
 	run := func(id string) string {
-		taskID := f.Task(t, id, dbfx.Cols{"runtime_id": runtimeID, "status": "running", "originator_user_id": f.UserID, "accountable_user_id": f.UserID})
+		taskID := f.Task(t, id, dbfx.Cols{"issue_id": issueID, "runtime_id": runtimeID, "status": "running", "originator_user_id": f.UserID, "accountable_user_id": f.UserID})
 		return mintInboxTaskToken(t, f, taskID, id)
 	}
 	token := run(agentID)
@@ -129,7 +130,7 @@ func TestMattermostRunTools(t *testing.T) {
 	id := register()
 	t.Cleanup(func() { f.Exec(t, "DELETE FROM channel_installation WHERE id=$1", id) })
 	path := prefix + "installations/" + id + "/policy"
-	if body := call("GET", path, testToken, nil, 200); !strings.Contains(body, `"configured":true`) || !strings.Contains(body, `"channels":[]`) {
+	if body := call("GET", path, testToken, nil, 200); !strings.Contains(body, `"configured":true`) || !strings.Contains(body, `"channels":[]`) || !strings.Contains(body, `"direct_messages":false`) {
 		t.Fatal("new installations must deny every channel")
 	}
 	call("POST", endpoint, other, list, 403)
@@ -183,9 +184,32 @@ func TestMattermostRunTools(t *testing.T) {
 	}
 	reply(foreign, false)
 	reply("abcdefghijklmnopqrstuvwxy5", false)
+	discuss := fmt.Sprintf(`{"channels":[{"channel_id":%q,"allow_channel_posts":true,"allow_thread_replies":true,"dialog":"everyone"}]}`, channelID)
+	call("PUT", path, testToken, strings.Replace(discuss, `"allow_thread_replies":true`, `"allow_thread_replies":false`, 1), 400)
+	offline.Store(true)
+	call("PUT", path, testToken, discuss, 503)
+	offline.Store(false)
+	call("PUT", path, testToken, strings.Replace(discuss, `"dialog":"everyone"`, `"dialog":"unknown"`, 1), 400)
+	call("PUT", path, testToken, strings.Replace(discuss, `"dialog":"everyone"`, `"dialog":"everyone","discussion_owner":"other"`, 1), 400)
+	discuss = strings.Replace(discuss, `{"channels"`, `{"direct_messages":true,"channels"`, 1)
+	call("PUT", path, testToken, discuss, 200)
+	f.Cleanup(t, "DELETE FROM mattermost_issue_thread WHERE installation_id=$1", id)
+	checkLinks := func(want int) {
+		t.Helper()
+		if got := f.Count(t, "SELECT count(*) FROM mattermost_issue_thread WHERE installation_id=$1 AND channel_id=$2 AND root_id=$3 AND issue_id=$4", id, channelID, root, issueID); got != want {
+			t.Fatalf("got %d links, want %d", got, want)
+		}
+	}
+	reply(nested, true)
+	checkLinks(0)
+	tool("post_to_channel", post, true)
+	checkLinks(1)
 	tool("post_to_channel", strings.TrimSuffix(post, "}")+`,"root_id":"override"}`, false)
 	tool("reply_in_thread", fmt.Sprintf(`{"post_id":%q,"agent_id":%q,"message":"answer"}`, nested, agentID), false)
 	register()
+	if got := call("GET", path, testToken, nil, 200); !strings.Contains(got, `"direct_messages":true`) || !strings.Contains(got, `"dialog":"everyone"`) || strings.Contains(got, "discussion_owner") {
+		t.Fatal("reconnecting the same bot must retain conversation settings without exposing trigger ownership")
+	}
 	reply(root, true)
 	if body := call("GET", path, token, nil, 200); strings.Contains(body, foreign) {
 		t.Fatal("unexpected access to unconfigured channel")
@@ -214,7 +238,7 @@ func TestMattermostRunTools(t *testing.T) {
 	}
 	reply(root, false)
 	got := call("GET", path, token, nil, 200)
-	if !strings.Contains(got, `"configured":true`) || !strings.Contains(got, `"channels":[]`) {
+	if !strings.Contains(got, `"configured":true`) || !strings.Contains(got, `"channels":[]`) || !strings.Contains(got, `"direct_messages":false`) {
 		t.Fatalf("empty policy lost: %s", got)
 	}
 	call("DELETE", prefix+"installations/"+id, testToken, nil, 204)

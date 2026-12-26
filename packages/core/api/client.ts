@@ -315,7 +315,7 @@ import type {
   ListTelegramInstallationsResponse,
   RegisterTelegramRequest,
   RedeemTelegramBindingTokenResponse,
-  MattermostChannelPermission,
+  MattermostPolicySettings,
   MattermostPolicy,
   MattermostInstallation,
   ListMattermostInstallationsResponse,
@@ -8002,19 +8002,19 @@ export class ApiClient {
     return this.mattermostPolicy(workspaceId, installationId);
   }
 
-  setMattermostPolicy(workspaceId: string, installationId: string, channels: MattermostChannelPermission[]) {
-    return this.mattermostPolicy(workspaceId, installationId, channels);
+  setMattermostPolicy(workspaceId: string, installationId: string, settings: MattermostPolicySettings) {
+    return this.mattermostPolicy(workspaceId, installationId, settings);
   }
 
   private async mattermostPolicy(
     workspaceId: string,
     installationId: string,
-    channels?: MattermostChannelPermission[],
+    settings?: MattermostPolicySettings,
   ): Promise<MattermostPolicy> {
-    const method = channels ? "PUT" : "GET";
+    const method = settings ? "PUT" : "GET";
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/mattermost/installations/${installationId}/policy`,
-      { method, body: channels ? JSON.stringify({ channels }) : undefined },
+      { method, body: settings ? JSON.stringify(settings) : undefined },
     );
     const value = parseWithFallback<MattermostPolicy | null>(raw, MattermostPolicySchema, null, {
       endpoint: `${method} /api/workspaces/:id/mattermost/installations/:installationId/policy`,

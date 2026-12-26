@@ -9,15 +9,82 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// Absent means legacy inbound replies only. A present empty array denies
-// every group send. Invalid data must never select legacy behavior.
+const (
+	DialogOff      = "off"
+	DialogLinked   = "linked"
+	DialogEveryone = "everyone"
+)
+
 type ChannelPermission struct {
 	ChannelID          string `json:"channel_id"`
 	AllowThreadReplies bool   `json:"allow_thread_replies"`
 	AllowChannelPosts  bool   `json:"allow_channel_posts"`
+	Dialog             string `json:"dialog,omitempty"`
+}
+
+func allowsConversation(config []byte, kind channel.ChatType, channelID string) bool {
+	if kind == channel.ChatTypeP2P {
+		var cfg installConfig
+		return json.Unmarshal(config, &cfg) == nil && cfg.DirectMessages
+	}
+	if kind != channel.ChatTypeGroup {
+		return false
+	}
+	grants, err := ReadPolicy(config)
+	if err != nil {
+		return false
+	}
+	for _, g := range grants {
+		if g.ChannelID != channelID {
+			continue
+		}
+		return (g.Dialog == DialogLinked && (g.AllowThreadReplies || g.AllowChannelPosts)) ||
+			(g.Dialog == DialogEveryone && DiscussionOwner(config, channelID).Valid)
+	}
+	return false
+}
+
+// Only the server records the human who armed the channel trigger. The
+// public policy contains neither this identity nor a way to select it.
+type storedGrant struct {
+	ChannelPermission
+	Owner string `json:"discussion_owner,omitempty"`
+}
+
+func DiscussionOwner(config []byte, channelID string) pgtype.UUID {
+	var cfg struct {
+		Policy []storedGrant `json:"channel_policy"`
+	}
+	if json.Unmarshal(config, &cfg) != nil {
+		return pgtype.UUID{}
+	}
+	for _, g := range cfg.Policy {
+		if g.ChannelID == channelID && g.AllowThreadReplies && g.Dialog == DialogEveryone {
+			id, err := util.ParseUUID(g.Owner)
+			if err == nil {
+				return id
+			}
+		}
+	}
+	return pgtype.UUID{}
+}
+
+func EncodePolicy(config []byte, channels []ChannelPermission, actor string) ([]byte, error) {
+	grants := make([]storedGrant, len(channels))
+	for i, p := range channels {
+		grants[i].ChannelPermission = p
+		if p.Dialog == DialogEveryone {
+			grants[i].Owner = actor
+			if old := DiscussionOwner(config, p.ChannelID); old.Valid {
+				grants[i].Owner = util.UUIDToString(old)
+			}
+		}
+	}
+	return json.Marshal(grants)
 }
 
 type MemberChannel struct {
@@ -44,6 +111,7 @@ func policyFor(store PolicyStore, id pgtype.UUID, raw []byte) deliveryPolicy {
 
 var (
 	errPolicy  = errors.New("mattermost: cannot verify channel permissions")
+	errDialog  = errors.New("mattermost: conversation disabled")
 	errUnknown = errors.New("mattermost: channel not allowed")
 	errThread  = errors.New("mattermost: thread replies are disabled")
 	errPost    = errors.New("mattermost: new channel posts are disabled")
@@ -76,10 +144,11 @@ func ReadPolicy(raw []byte) ([]ChannelPermission, error) {
 }
 
 // Only the normalized inbound event or its task delivery can supply an
-// origin. Explicit sends cannot claim the DM or legacy reply exception.
+// origin. Explicit sends cannot claim an inbound reply.
 type replyOrigin struct {
-	kind      channel.ChatType
-	messageID string
+	kind         channel.ChatType
+	messageID    string
+	triggerOwner string
 }
 
 func (p deliveryPolicy) authorize(ctx context.Context, channelID, root string, origin *replyOrigin, multipart bool) (string, error) {
@@ -91,8 +160,14 @@ func (p deliveryPolicy) authorize(ctx context.Context, channelID, root string, o
 		return "", errPolicy
 	}
 	if origin != nil {
+		if origin.triggerOwner != "" && util.UUIDToString(DiscussionOwner(row.Config, channelID)) != origin.triggerOwner {
+			return "", errThread
+		}
 		switch origin.kind {
 		case channel.ChatTypeP2P:
+			if !allowsConversation(row.Config, origin.kind, channelID) {
+				return "", errDialog
+			}
 			return root, nil
 		case channel.ChatTypeGroup:
 			if origin.messageID == "" || root == "" {
@@ -106,8 +181,8 @@ func (p deliveryPolicy) authorize(ctx context.Context, channelID, root string, o
 	if err != nil {
 		return "", err
 	}
-	if permissions == nil && origin != nil {
-		return root, nil
+	if origin != nil && !allowsConversation(row.Config, origin.kind, channelID) {
+		return "", errDialog
 	}
 	for _, grant := range permissions {
 		if grant.ChannelID != channelID {

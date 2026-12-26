@@ -248,9 +248,10 @@ func (c *mattermostChannel) dispatchPosted(ctx context.Context, frame wsFrame) e
 	// Resolved before normalization because it decides "addressed", and it may
 	// cost a REST call. Skipped entirely for DMs and for posts that already
 	// mention the bot.
-	rootByBot := false
-	if post.RootID != "" && data.ChannelType != "D" && !mentionsBot(post.Message, c.botUsername) {
-		rootByBot = c.rootAuthoredByBot(ctx, post.RootID)
+	var rootByBot bool
+	var botRoot string
+	if post.RootID != "" && post.UserID != c.botUserID && data.ChannelType != "D" && !mentionsBot(post.Message, c.botUsername) {
+		rootByBot, botRoot = c.rootAuthoredByBot(ctx, post.ChannelID, post.RootID)
 	}
 
 	msg, ok := inboundFromPosted(post, data, inboundParams{
@@ -258,6 +259,7 @@ func (c *mattermostChannel) dispatchPosted(ctx context.Context, frame wsFrame) e
 		botUserID:         c.botUserID,
 		botUsername:       c.botUsername,
 		rootAuthoredByBot: rootByBot,
+		botRoot:           botRoot,
 	})
 	if !ok {
 		return nil
@@ -279,10 +281,14 @@ func (c *mattermostChannel) dispatchPosted(ctx context.Context, frame wsFrame) e
 			if group && (emptyInput || quoted.UserID != c.botUserID) {
 				msg.Text = enrichWithQuotedPost(msg.Text, quoted, sender)
 			}
-			if len(quoted.FileIDs) > 0 {
+			quoteBot := group && !emptyInput && quoted.UserID == c.botUserID && quoted.DeleteAt == 0
+			if quoteBot || len(quoted.FileIDs) > 0 {
 				raw, err := decodeMattermostRaw(msg)
 				if err != nil {
 					return err
+				}
+				if quoteBot {
+					raw.BotRoot = quoted.Message
 				}
 				raw.FileIDs = mergeFileIDs(raw.FileIDs, quoted.FileIDs)
 				msg.Raw, _ = json.Marshal(raw)
@@ -344,24 +350,25 @@ func replyRoot(threadID, postID string) string {
 	return postID
 }
 
-// rootAuthoredByBot reports whether this bot wrote the thread root, which is
-// what makes a mention-free reply inside a bot-started thread count as
-// addressed. A lookup failure answers false: staying quiet is the safe verdict
-// when the adapter cannot establish that it was spoken to.
-func (c *mattermostChannel) rootAuthoredByBot(ctx context.Context, rootID string) bool {
+// A post sent by an issue run isn't in the chat history. Carry its text
+// on the first reply without retaining message bodies in the author cache.
+func (c *mattermostChannel) rootAuthoredByBot(ctx context.Context, channelID, rootID string) (bool, string) {
 	if cached, ok := c.rootAuthors.get(rootID); ok {
-		return cached
+		return cached, ""
 	}
 	lookupCtx, cancel := context.WithTimeout(ctx, rootLookupTimeout)
 	defer cancel()
 	root, err := c.rest.GetPost(lookupCtx, rootID)
 	if err != nil {
 		c.logger.DebugContext(ctx, "mattermost: thread root lookup failed", "error", err, "root_id", rootID)
-		return false
+		return false, ""
 	}
-	authored := root.UserID == c.botUserID
+	authored := root.UserID == c.botUserID && root.ChannelID == channelID && root.DeleteAt == 0
 	c.rootAuthors.put(rootID, authored)
-	return authored
+	if authored {
+		return true, root.Message
+	}
+	return false, ""
 }
 
 // lookupQuoted fetches the post a group member replied to, for quote

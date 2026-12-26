@@ -314,7 +314,7 @@ func TestChannelConnectIgnoresUnaddressedChatter(t *testing.T) {
 func TestChannelConnectThreadRootedByBotIsAddressed(t *testing.T) {
 	f := newFakeMattermost(t)
 	f.mu.Lock()
-	f.postsByID["root1"] = Post{ID: "root1", UserID: testBotID, Message: "here is what I found"}
+	f.postsByID["root1"] = Post{ID: "root1", ChannelID: "chan1", UserID: testBotID, Message: "here is what I found"}
 	f.mu.Unlock()
 	f.queue(postedFrame(Post{
 		ID: "p1", UserID: "u1", ChannelID: "chan1", RootID: "root1", Message: "can you expand on that?",
@@ -333,6 +333,10 @@ func TestChannelConnectThreadRootedByBotIsAddressed(t *testing.T) {
 	case msg := <-received:
 		if !msg.AddressedToBot {
 			t.Fatal("AddressedToBot = false, want true for a reply in a bot-rooted thread")
+		}
+		raw, err := decodeMattermostRaw(msg)
+		if err != nil || raw.BotRoot != "here is what I found" {
+			t.Fatal("first reply missing the bot's opening post", err)
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no inbound message within 5s")

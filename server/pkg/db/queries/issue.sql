@@ -549,6 +549,9 @@ LIMIT 1;
 WITH target AS (
     SELECT issue.id FROM issue WHERE issue.id = $1 AND issue.workspace_id = $2
 ),
+cleared_mattermost_threads AS (
+    DELETE FROM mattermost_issue_thread WHERE issue_id IN (SELECT target.id FROM target)
+),
 cleared_wakeup_receipts AS (
     DELETE FROM issue_wakeup_receipt
     WHERE wakeup_id IN (SELECT issue_wakeup.id FROM issue_wakeup WHERE issue_wakeup.issue_id IN (SELECT target.id FROM target))

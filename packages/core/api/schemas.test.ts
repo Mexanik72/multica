@@ -3475,6 +3475,19 @@ describe("IssueWaitingSummaryRowSchema", () => {
 });
 
 describe("Mattermost channel policy", () => {
+  it("defaults existing connections and unknown conversation modes to off", () => {
+    const channel = { channel_id: "a", allow_thread_replies: true, allow_channel_posts: false };
+    const policy = { configured: true, available: [], channels: [channel] };
+    const parsed = MattermostPolicySchema.parse(policy);
+    expect(parsed.direct_messages).toBe(false);
+    expect(parsed.channels[0]?.dialog).toBe("off");
+    expect(MattermostPolicySchema.parse({
+      ...policy,
+      channels: [{ ...channel, dialog: "future" }],
+    }).channels[0]?.dialog).toBe("off");
+    expect(MattermostPolicySchema.safeParse({ ...policy, direct_messages: "true" }).success).toBe(false);
+  });
+
   it("keeps a legacy connection distinct from an empty list", () => {
     for (const configured of [false, true]) {
       expect(

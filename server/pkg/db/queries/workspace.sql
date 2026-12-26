@@ -251,6 +251,9 @@ cleared_user_bindings AS (
 cleared_binding_tokens AS (
     DELETE FROM channel_binding_token WHERE workspace_id = $1
 ),
+cleared_mattermost_threads AS (
+    DELETE FROM mattermost_issue_thread WHERE installation_id IN (SELECT id FROM ws_installations)
+),
 cleared_installations AS (
     DELETE FROM channel_installation WHERE workspace_id = $1
 ),

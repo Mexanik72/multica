@@ -46,7 +46,13 @@ The server URL is stored with the installation, so two agents can be connected t
 
 Open **Settings → Channels → Mattermost → Channel permissions** next to the agent, or open **Channels** on the agent page. A workspace owner or admin can add channels by name, set both switches independently, remove channels and save. Other members have read-only access. The picker shows channels the bot belongs to. Multica saves the channel ID, so a rename keeps the same permissions.
 
-New connections start with an empty list. Unlisted channels and rows with both switches off allow no posts, including command confirmations and attachment notices. Direct replies and the shared notification bot's direct messages are unaffected. The policy controls delivery, so an incoming mention can still start a run. Check the latest blocked reply in the permissions dialog.
+Conversations start **Off** in every channel and in direct messages, including after an upgrade. Even a linked account cannot start a run or use commands there. New bots have an empty channel list. The two send permissions are independent of conversation access. They still apply to issue posts, replies and command confirmations. The shared notification bot is unaffected.
+
+Choose **Conversation** for each channel. **Linked only** requires a linked workspace member with permission to run the agent. **Everyone** requires thread replies and lets any member send text by replying in a thread the bot started or by `@`-mentioning the bot anywhere in the channel. The connected agent decides whether to reply. Even a silent decision uses a run.
+
+<Callout type="warning">
+Enable **Everyone** only in trusted channels. Anyone there can prompt the agent to use its normal tools, including writes and commands. The owner or admin enabling access must be allowed to run the agent. When an issue run starts a post with `post_to_channel` in this mode, the agent receives the source issue and internal comments on follow-ups. Its answer can reveal them to the channel. Other threads and standalone mentions do not inherit an issue.
+</Callout>
 
 - **Thread replies** lets the bot answer mentions in their thread, including a new thread under a top-level post.
 - **New channel posts** lets the bot start posts. With only this switch on, a top-level mention gets a new channel post. A mention inside a thread gets no reply.
@@ -70,15 +76,13 @@ A separate writable Mattermost MCP server or another Mattermost token available 
 
 Update all API replicas first, then the web client and daemons. Daemon `sha-e06b6444` needs an update to deliver the tools automatically. Start a new run. Containerized Hermes must be able to reach the daemon's configured Multica URL.
 
-Existing connections without a saved policy keep responding to incoming mentions. Explicit sends stay disabled until you save permissions. Saving an empty list also stops channel replies. Reconnecting the same bot preserves its policy. Changing the bot or server starts with an empty list.
+Apply the database migrations before upgrading the API. Existing send permissions stay in place. Explicitly enable conversations again where needed. Reconnecting the same bot retains saved settings. Switching bots or servers resets them. To stop incoming requests, turn off channel conversations and direct messages.
 
 ## First use and account binding
 
-The first time a member messages the bot, it sends a single-use Multica account-binding link. Open it, sign in to the same Multica workspace, then return to Mattermost and send the message again. The link expires after 15 minutes; message the bot again to get a new link.
+To link an account, enable **Direct messages** separately and message the bot in private. Open its single-use link within 15 minutes, sign in to the workspace, then resend the message.
 
-When channel replies are allowed, the bot asks the sender to open a DM. It only sends binding links in DMs.
-
-Only current workspace members can use the bot. Membership is checked again for every message.
+Direct messages and message commands require a linked workspace member. Binding links are sent only in DMs. A linked account can still use an enabled channel when direct messages are off.
 
 ## Use the bot
 
@@ -92,7 +96,7 @@ Add the bot to a channel, then `@`-mention it. Accepted messages continue the Mu
 
 A mention-free reply also reaches the bot when the thread's root post was written by the bot itself — so a conversation the bot started can continue without repeating its name. In a thread rooted by a person, mention the bot each time.
 
-Each thread is its own Multica chat. Two `@`-mention threads in one channel are two independent conversations, and a direct message is one continuous conversation.
+Each thread has its own conversation. Discussions open to everyone are kept separate from linked chats and their `/new` and `/clear` commands.
 
 ### Commands
 
@@ -107,7 +111,7 @@ These are Multica message commands, typed as ordinary message text. They are not
 
 ### Replies and supported content
 
-Once the agent finishes, the bot posts the permitted reply as Markdown.
+The bot posts permitted Markdown replies. In **Everyone** mode, ordinary text receives no automatic acknowledgment and the agent may stay silent.
 
 When you mention the bot in a channel thread, Multica imports files from your message and the first post in the thread. You can send just the mention if the first post already contains the context or files. Direct messages also accept files. Multica imports up to 10 distinct files per request, with a 20 MiB limit per file. The bot replies with text.
 
@@ -171,7 +175,7 @@ down is a complete cleanup.
 
 - **Bot cannot be verified**: first check the server URL and the API server's network or proxy. Generate a new token only when Mattermost itself rejects the current one — the error message distinguishes the two cases.
 - **"This token belongs to a user account"**: you pasted a personal access token. Create a bot account and use its token.
-- **No reply in a channel**: confirm the bot is a member of that channel, and that the message `@`-mentions it or is a reply in a thread the bot started. Open **Channel permissions** to check the last blocked reply and the switches for that channel.
+- **No reply in a channel** Check the channel's conversation mode and send permissions, or enable direct messages for DMs. The agent may choose silence in a trusted channel.
 - **`@channel` does not trigger the bot**: this is deliberate. The bot answers only its own name, so a broadcast mention does not page every bot in the channel.
 - **Binding link expired**: send the bot another direct message and use the newest link.
 - **Bot does not run**: check whether the agent is archived and whether its [runtime](/daemon-runtimes) is online.

@@ -398,6 +398,7 @@ export type {
 } from "./telegram";
 export type {
   MattermostChannelPermission,
+  MattermostPolicySettings,
   MattermostPolicy,
   MattermostInstallation,
   ListMattermostInstallationsResponse,

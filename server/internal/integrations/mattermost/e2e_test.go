@@ -134,6 +134,7 @@ func startLiveChannel(t *testing.T, env e2eEnv) *liveChannel {
 	// The token is stored plaintext here because deps.Decrypt is nil; the
 	// production path seals it with secretbox (see install.go).
 	cfg, err := json.Marshal(installConfig{
+		DirectMessages:       true,
 		AppID:                installationKey(env.URL, env.BotUserID),
 		ServerURL:            env.URL,
 		BotUserID:            env.BotUserID,
@@ -399,6 +400,7 @@ func TestE2EAcceptedMentionGetsEyesReaction(t *testing.T) {
 		t.Fatal("the channel mention did not reach the adapter as an addressed message")
 	}
 	cfg, err := json.Marshal(installConfig{
+		DirectMessages:       true,
 		ServerURL:            env.URL,
 		BotUserID:            env.BotUserID,
 		AccessTokenEncrypted: base64Std(env.BotToken),
@@ -477,6 +479,10 @@ func TestE2EReplyInBotRootedThreadIsAddressed(t *testing.T) {
 	}
 	if !msg.AddressedToBot {
 		t.Error("AddressedToBot = false for a reply in a bot-rooted thread, want true")
+	}
+	raw, err := decodeMattermostRaw(msg)
+	if err != nil || raw.BotRoot != root.Message {
+		t.Fatal("thread missing the bot's opening post", err)
 	}
 	if msg.Source.ThreadID != root.ID {
 		t.Errorf("ThreadID = %q, want the root %q", msg.Source.ThreadID, root.ID)

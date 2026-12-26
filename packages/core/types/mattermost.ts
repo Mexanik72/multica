@@ -56,11 +56,16 @@ export interface MattermostChannelPermission {
   channel_id: string;
   allow_thread_replies: boolean;
   allow_channel_posts: boolean;
+  dialog: "off" | "linked" | "everyone";
 }
 
-export interface MattermostPolicy {
-  configured: boolean;
+export type MattermostPolicySettings = {
+  direct_messages: boolean;
   channels: MattermostChannelPermission[];
+};
+
+export interface MattermostPolicy extends MattermostPolicySettings {
+  configured: boolean;
   available: { id: string; name: string }[];
   unreachable: boolean;
   last_refusal?: { channel_id: string; reason: string; at: string };

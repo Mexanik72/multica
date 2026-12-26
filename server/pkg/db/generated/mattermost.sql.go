@@ -43,6 +43,73 @@ func (q *Queries) GetActiveMattermostInstallation(ctx context.Context, arg GetAc
 	return i, err
 }
 
+const getMattermostThreadIssue = `-- name: GetMattermostThreadIssue :one
+SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority, i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.parent_issue_id, i.acceptance_criteria, i.context_refs, i.position, i.due_date, i.created_at, i.updated_at, i.number, i.project_id, i.origin_type, i.origin_id, i.first_executed_at, i.start_date, i.metadata, i.stage, i.properties, i.revision, i.last_activity_at, i.triage_state, i.duplicate_of_issue_id, i.requester_user_id, i.description_revision, i.status_changed_at FROM mattermost_issue_thread mt
+JOIN channel_installation ci ON ci.id = mt.installation_id AND ci.config->>'app_id' = mt.app_id
+JOIN issue i ON i.id = mt.issue_id AND i.workspace_id = ci.workspace_id
+WHERE ci.workspace_id = $1 AND ci.agent_id = $2
+  AND ci.channel_type = 'mattermost' AND ci.status = 'active'
+  AND mt.installation_id = $3 AND mt.app_id = $4
+  AND mt.channel_id = $5 AND mt.root_id = $6
+`
+
+type GetMattermostThreadIssueParams struct {
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	AgentID        pgtype.UUID `json:"agent_id"`
+	InstallationID pgtype.UUID `json:"installation_id"`
+	AppID          string      `json:"app_id"`
+	ChannelID      string      `json:"channel_id"`
+	RootID         string      `json:"root_id"`
+}
+
+func (q *Queries) GetMattermostThreadIssue(ctx context.Context, arg GetMattermostThreadIssueParams) (Issue, error) {
+	row := q.db.QueryRow(ctx, getMattermostThreadIssue,
+		arg.WorkspaceID,
+		arg.AgentID,
+		arg.InstallationID,
+		arg.AppID,
+		arg.ChannelID,
+		arg.RootID,
+	)
+	var i Issue
+	err := row.Scan(
+		&i.ID,
+		&i.WorkspaceID,
+		&i.Title,
+		&i.Description,
+		&i.Status,
+		&i.Priority,
+		&i.AssigneeType,
+		&i.AssigneeID,
+		&i.CreatorType,
+		&i.CreatorID,
+		&i.ParentIssueID,
+		&i.AcceptanceCriteria,
+		&i.ContextRefs,
+		&i.Position,
+		&i.DueDate,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.Number,
+		&i.ProjectID,
+		&i.OriginType,
+		&i.OriginID,
+		&i.FirstExecutedAt,
+		&i.StartDate,
+		&i.Metadata,
+		&i.Stage,
+		&i.Properties,
+		&i.Revision,
+		&i.LastActivityAt,
+		&i.TriageState,
+		&i.DuplicateOfIssueID,
+		&i.RequesterUserID,
+		&i.DescriptionRevision,
+		&i.StatusChangedAt,
+	)
+	return i, err
+}
+
 const latestMattermostRefusal = `-- name: LatestMattermostRefusal :one
 SELECT a.channel_chat_id, a.drop_reason, a.received_at
 FROM channel_inbound_audit a
@@ -70,26 +137,64 @@ func (q *Queries) LatestMattermostRefusal(ctx context.Context, arg LatestMatterm
 	return i, err
 }
 
+const recordMattermostIssueThread = `-- name: RecordMattermostIssueThread :exec
+INSERT INTO mattermost_issue_thread (installation_id, app_id, channel_id, root_id, issue_id)
+SELECT ci.id, ci.config->>'app_id', $1, $2, i.id
+FROM channel_installation ci
+JOIN agent_task_queue t ON t.agent_id = ci.agent_id AND t.id = $3
+JOIN issue i ON i.id = t.issue_id AND i.workspace_id = ci.workspace_id
+WHERE ci.id = $4 AND ci.workspace_id = $5
+  AND ci.channel_type = 'mattermost' AND ci.status = 'active'
+  AND ci.config->>'app_id' = $6::text
+FOR KEY SHARE OF i, ci
+ON CONFLICT DO NOTHING
+`
+
+type RecordMattermostIssueThreadParams struct {
+	ChannelID      string      `json:"channel_id"`
+	RootID         string      `json:"root_id"`
+	TaskID         pgtype.UUID `json:"task_id"`
+	InstallationID pgtype.UUID `json:"installation_id"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	AppID          string      `json:"app_id"`
+}
+
+// Only an issue run of the installed agent can supply the issue ID.
+func (q *Queries) RecordMattermostIssueThread(ctx context.Context, arg RecordMattermostIssueThreadParams) error {
+	_, err := q.db.Exec(ctx, recordMattermostIssueThread,
+		arg.ChannelID,
+		arg.RootID,
+		arg.TaskID,
+		arg.InstallationID,
+		arg.WorkspaceID,
+		arg.AppID,
+	)
+	return err
+}
+
 const setMattermostPolicy = `-- name: SetMattermostPolicy :one
 UPDATE channel_installation SET
-  config = jsonb_set(config, '{channel_policy}', $1::jsonb),
+  config = config || jsonb_build_object('channel_policy', $1::jsonb,
+                                        'direct_messages', $2::boolean),
   updated_at = now()
-WHERE workspace_id = $2 AND id = $3
+WHERE workspace_id = $3 AND id = $4
   AND channel_type = 'mattermost' AND status = 'active'
-  AND config->>'app_id' = $4::text
+  AND config->>'app_id' = $5::text
 RETURNING id, workspace_id, agent_id, channel_type, config, status, ws_lease_token, ws_lease_expires_at, installer_user_id, installed_at, created_at, updated_at
 `
 
 type SetMattermostPolicyParams struct {
-	Policy      []byte      `json:"policy"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
-	ID          pgtype.UUID `json:"id"`
-	AppID       string      `json:"app_id"`
+	Policy         []byte      `json:"policy"`
+	DirectMessages bool        `json:"direct_messages"`
+	WorkspaceID    pgtype.UUID `json:"workspace_id"`
+	ID             pgtype.UUID `json:"id"`
+	AppID          string      `json:"app_id"`
 }
 
 func (q *Queries) SetMattermostPolicy(ctx context.Context, arg SetMattermostPolicyParams) (ChannelInstallation, error) {
 	row := q.db.QueryRow(ctx, setMattermostPolicy,
 		arg.Policy,
+		arg.DirectMessages,
 		arg.WorkspaceID,
 		arg.ID,
 		arg.AppID,
@@ -119,6 +224,7 @@ ON CONFLICT (workspace_id, agent_id, channel_type) DO UPDATE SET
     config = CASE
       WHEN channel_installation.config->>'app_id' = EXCLUDED.config->>'app_id'
         THEN (EXCLUDED.config - 'channel_policy') ||
+          jsonb_build_object('direct_messages', COALESCE(channel_installation.config->'direct_messages','false'::jsonb)) ||
           CASE WHEN channel_installation.config ? 'channel_policy'
             THEN jsonb_build_object('channel_policy', channel_installation.config->'channel_policy')
             ELSE '{}'::jsonb END

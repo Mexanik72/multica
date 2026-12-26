@@ -11,6 +11,7 @@ import {
 import type {
   MattermostChannelPermission,
   MattermostInstallation,
+  MattermostPolicySettings,
 } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -66,7 +67,7 @@ export function MattermostPolicyDialog({ installation, canEdit }: Props) {
       </DialogTrigger>
       <DialogContent
         animateSize
-        className="sm:max-w-xl"
+        className="sm:max-w-3xl"
         showCloseButton={!save.isPending}
       >
         <DialogHeader>
@@ -83,8 +84,8 @@ export function MattermostPolicyDialog({ installation, canEdit }: Props) {
           canEdit={canEdit}
           saving={save.isPending}
           failed={save.isError}
-          onSave={(channels) =>
-            void save.mutateAsync(channels).then(
+          onSave={(settings) =>
+            void save.mutateAsync(settings).then(
               () => setOpen(false),
               () => {},
             )
@@ -104,7 +105,7 @@ function PolicyEditor({
 }: Props & {
   saving: boolean;
   failed: boolean;
-  onSave: (channels: MattermostChannelPermission[]) => void;
+  onSave: (settings: MattermostPolicySettings) => void;
 }) {
   const { t } = useT("settings");
   const { t: common } = useT("common");
@@ -113,6 +114,7 @@ function PolicyEditor({
     mattermostPolicyOptions(installation.workspace_id, installation.id),
   );
   const [draft, setDraft] = useState<MattermostChannelPermission[]>();
+  const [directDraft, setDirectDraft] = useState<boolean>();
   if (query.isPending)
     return (
       <div
@@ -135,6 +137,7 @@ function PolicyEditor({
     );
   const policy = query.data;
   const rows = draft ?? policy.channels;
+  const directMessages = directDraft ?? policy.direct_messages;
   const names = new Map(policy.available.map(({ id, name }) => [id, name]));
   const choices = policy.available
     .filter((c) => !rows.some((row) => row.channel_id === c.id))
@@ -177,7 +180,7 @@ function PolicyEditor({
         aria-label={t(($) => $.mattermost.policy.title)}
         className="min-w-0 overflow-x-auto rounded-lg border"
       >
-        <div className="min-w-96">
+        <div className="min-w-[36rem]">
           <div
             role="row"
             className={
@@ -192,6 +195,9 @@ function PolicyEditor({
               {t(($) => $.mattermost.policy.threads)}
             </div>
             <div role="columnheader">{t(($) => $.mattermost.policy.posts)}</div>
+            <div role="columnheader">
+              {t(($) => $.mattermost.policy.dialog)}
+            </div>
           </div>
           <div role="rowgroup" className="max-h-[40vh] overflow-y-auto">
             <AnimatePresence initial={false}>
@@ -223,6 +229,25 @@ function PolicyEditor({
           </div>
         </div>
       </div>
+      <p className="text-caption text-muted-foreground">
+        {t(($) => $.mattermost.policy.discussion_help)}
+      </p>
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <div className="text-body font-medium">
+            {t(($) => $.mattermost.policy.direct_messages)}
+          </div>
+          <p className="text-caption text-muted-foreground">
+            {t(($) => $.mattermost.policy.direct_help)}
+          </p>
+        </div>
+        <Switch
+          checked={directMessages}
+          disabled={!canEdit || saving}
+          aria-label={t(($) => $.mattermost.policy.direct_messages)}
+          onCheckedChange={setDirectDraft}
+        />
+      </div>
       {failed && (
         <p role="alert" className="text-caption text-destructive">
           {t(($) => $.mattermost.policy.save_error)}
@@ -242,6 +267,7 @@ function PolicyEditor({
                     channel_id: id,
                     allow_channel_posts: false,
                     allow_thread_replies: false,
+                    dialog: "off",
                   },
                 ]);
             }}
@@ -264,9 +290,13 @@ function PolicyEditor({
             {common(($) => $.cancel)}
           </DialogClose>
           <Button
-            disabled={saving || (!draft && policy.configured)}
+            disabled={
+              saving || (!draft && directDraft === undefined && policy.configured)
+            }
             aria-busy={saving}
-            onClick={() => onSave(rows)}
+            onClick={() =>
+              onSave({ channels: rows, direct_messages: directMessages })
+            }
           >
             {saving && <Spinner />}
             {common(($) => $.save)}
@@ -278,7 +308,7 @@ function PolicyEditor({
 }
 
 const rowClass =
-  "grid grid-cols-[minmax(0,1.5fr)_1fr_1fr_1.75rem] items-center gap-2 px-3";
+  "grid grid-cols-[minmax(0,1.45fr)_repeat(2,minmax(0,1fr))_minmax(9rem,1.35fr)_1.75rem] items-center gap-2 px-3 wrap-anywhere";
 
 function PolicyRow({
   row,
@@ -301,6 +331,19 @@ function PolicyRow({
   const present = useIsPresent();
   const reduced = useReducedMotion();
   const label = name ?? row.channel_id;
+  const modes = [
+    { value: "off", label: t(($) => $.mattermost.policy.off), disabled: false },
+    {
+      value: "linked",
+      label: t(($) => $.mattermost.policy.linked),
+      disabled: !name && row.dialog === "off",
+    },
+    {
+      value: "everyone",
+      label: t(($) => $.mattermost.policy.everyone),
+      disabled: !name || !row.allow_thread_replies,
+    },
+  ] as const;
   return (
     <motion.div
       role="row"
@@ -328,20 +371,58 @@ function PolicyRow({
             </div>
           )}
         </div>
-        {(["allow_thread_replies", "allow_channel_posts"] as const).map(
-          (field) => (
+        {([
+          ["allow_thread_replies", t(($) => $.mattermost.policy.threads)],
+          ["allow_channel_posts", t(($) => $.mattermost.policy.posts)],
+        ] as const).map(
+          ([field, title]) => (
             <div role="cell" key={field} className="flex justify-center">
               <Switch
                 checked={row[field]}
                 disabled={!canEdit || saving || (!name && !row[field])}
-                aria-label={`${field === "allow_thread_replies" ? t(($) => $.mattermost.policy.threads) : t(($) => $.mattermost.policy.posts)} · ${label}`}
-                onCheckedChange={(checked) =>
-                  onChange({ ...row, [field]: checked })
-                }
+                aria-label={`${title} · ${label}`}
+                onCheckedChange={(checked) => {
+                  const next = { ...row, [field]: checked };
+                  if (
+                    !next.allow_thread_replies &&
+                    (!next.allow_channel_posts || next.dialog === "everyone")
+                  ) {
+                    next.dialog = "off";
+                  }
+                  onChange(next);
+                }}
               />
             </div>
           ),
         )}
+        <div role="cell">
+          <Select
+            items={modes}
+            value={row.dialog}
+            disabled={
+              !canEdit ||
+              saving ||
+              (!row.allow_thread_replies && !row.allow_channel_posts)
+            }
+            onValueChange={(dialog) => {
+              if (dialog) onChange({ ...row, dialog });
+            }}
+          >
+            <SelectTrigger
+              className="w-full"
+              aria-label={`${t(($) => $.mattermost.policy.dialog)} · ${label}`}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {modes.map(({ value, label: title, disabled }) => (
+                <SelectItem key={value} value={value} disabled={disabled}>
+                  {title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         {canEdit && (
           <div role="cell">
             <Button

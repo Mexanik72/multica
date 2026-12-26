@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/integrations/channel"
 	"github.com/multica-ai/multica/server/internal/integrations/channel/engine"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
 )
@@ -56,7 +58,23 @@ var (
 // binding's config: the real channel id survives even when the binding key is
 // a composite (channel:threadRoot thread isolation).
 type mattermostBindingConfig struct {
-	ChannelID string `json:"channel_id"`
+	ChannelID    string `json:"channel_id"`
+	AppID        string `json:"app_id,omitempty"`
+	TriggerOwner string `json:"trigger_owner,omitempty"`
+}
+
+// Slash commands are always personal actions, even after the engine has
+// stripped a /new or /clear prefix. A channel can authorize a conversation only.
+func discussionFor(inst engine.ResolvedInstallation, msg channel.InboundMessage) pgtype.UUID {
+	if !msg.AddressedToBot || msg.Source.ChatType != channel.ChatTypeGroup || msg.ForceFresh || msg.Type != channel.MsgTypeText {
+		return pgtype.UUID{}
+	}
+	row, ok := inst.Platform.(db.ChannelInstallation)
+	raw, err := decodeMattermostRaw(msg)
+	if !ok || err != nil || raw.Command || strings.HasPrefix(strings.TrimSpace(msg.CommandText), "/") || raw.AppID == "" || raw.AppID != DecodePublicConfig(row.Config).AppID {
+		return pgtype.UUID{}
+	}
+	return DiscussionOwner(row.Config, msg.Source.ChatID)
 }
 
 // mattermostSessionRouting derives the session-isolation key, the binding
@@ -126,12 +144,13 @@ func (r *installationResolver) ResolveInstallation(ctx context.Context, msg chan
 		return engine.ResolvedInstallation{}, err
 	}
 	return engine.ResolvedInstallation{
-		ID:              inst.ID,
-		WorkspaceID:     inst.WorkspaceID,
-		AgentID:         inst.AgentID,
-		InstallerUserID: inst.InstallerUserID,
-		Active:          inst.Status == "active",
-		Platform:        inst,
+		ID:                   inst.ID,
+		WorkspaceID:          inst.WorkspaceID,
+		AgentID:              inst.AgentID,
+		InstallerUserID:      inst.InstallerUserID,
+		Active:               inst.Status == "active",
+		ConversationDisabled: !allowsConversation(inst.Config, msg.Source.ChatType, msg.Source.ChatID),
+		Platform:             inst,
 	}, nil
 }
 
@@ -140,6 +159,17 @@ func (r *installationResolver) ResolveInstallation(ctx context.Context, msg chan
 type identityResolver struct{ q *db.Queries }
 
 func (r *identityResolver) ResolveSender(ctx context.Context, inst engine.ResolvedInstallation, msg channel.InboundMessage) (engine.ResolvedIdentity, error) {
+	if owner := discussionFor(inst, msg); owner.Valid {
+		// The engine still checks the trigger owner's account and invoke rights.
+		member, err := r.q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{UserID: owner, WorkspaceID: inst.WorkspaceID})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return engine.ResolvedIdentity{}, err
+		}
+		if member.Role != "owner" && member.Role != "admin" {
+			return engine.ResolvedIdentity{}, engine.ErrSenderNotMember
+		}
+		return engine.ResolvedIdentity{UserID: owner, ChannelTrigger: true}, nil
+	}
 	binding, err := r.q.GetChannelUserBindingByUserID(ctx, db.GetChannelUserBindingByUserIDParams{
 		InstallationID: inst.ID,
 		ChannelUserID:  msg.Source.SenderID,
@@ -216,6 +246,12 @@ type sessionBinder struct{ session chatSession }
 
 func (r *sessionBinder) EnsureSession(ctx context.Context, p engine.EnsureSessionParams) (pgtype.UUID, error) {
 	bindingKey, config, _ := mattermostSessionRouting(p.Message)
+	if owner := discussionFor(p.Installation, p.Message); owner.Valid {
+		raw, _ := decodeMattermostRaw(p.Message)
+		// Do not resume a linked-only chat when a channel opens to everyone.
+		bindingKey += ":discussion:" + raw.AppID + ":" + util.UUIDToString(owner)
+		config, _ = json.Marshal(mattermostBindingConfig{ChannelID: p.Message.Source.ChatID, AppID: raw.AppID, TriggerOwner: util.UUIDToString(owner)})
+	}
 	return r.session.EnsureSession(ctx, engine.EnsureSessionInput{
 		WorkspaceID:    p.Installation.WorkspaceID,
 		AgentID:        p.Installation.AgentID,
@@ -257,11 +293,20 @@ func (r *sessionBinder) AppendMessage(ctx context.Context, p engine.AppendParams
 	if commandText == "" {
 		commandText = p.Message.Text
 	}
+	body := p.Message.Text
+	if p.ChannelTrigger {
+		raw, _ := decodeMattermostRaw(p.Message)
+		if raw.BotRoot != "" {
+			body = fmt.Sprintf("In reply to this bot post: %q\n%s", raw.BotRoot, body)
+		}
+		body = fmt.Sprintf("[Mattermost %q, user %q]\n%s", raw.SenderName, p.Message.Source.SenderID, body)
+	}
 	return r.session.AppendUserMessage(ctx, engine.AppendInput{
 		SessionID:           p.SessionID,
 		Sender:              p.Sender,
 		InstallationID:      p.InstallationID,
-		Body:                p.Message.Text,
+		Body:                body,
+		SenderChannelID:     p.Message.Source.SenderID,
 		CommandText:         commandText,
 		MessageID:           p.Message.MessageID,
 		ThreadID:            replyThread,

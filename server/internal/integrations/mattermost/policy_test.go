@@ -29,6 +29,10 @@ type policyFixture struct {
 	drops  chan string
 }
 
+func (f *policyFixture) RecordMattermostIssueThread(context.Context, db.RecordMattermostIssueThreadParams) error {
+	return errors.New("unexpected issue link")
+}
+
 func (f *policyFixture) GetChannelInstallation(_ context.Context, p db.GetChannelInstallationParams) (db.ChannelInstallation, error) {
 	return db.ChannelInstallation{ID: p.ID, Status: "active", Config: []byte(f.config)}, f.err
 }
@@ -39,10 +43,77 @@ func (f *policyFixture) RecordChannelInboundDrop(_ context.Context, p db.RecordC
 	return nil
 }
 func fixturePolicy(id string, threads, posts bool) *policyFixture {
-	return &policyFixture{config: fmt.Sprintf(`{"app_id":%q,"channel_policy":[{"channel_id":%q,"allow_thread_replies":%t,"allow_channel_posts":%t}]}`, testAppID, id, threads, posts)}
+	return &policyFixture{config: fmt.Sprintf(`{"app_id":%q,"direct_messages":true,"channel_policy":[{"channel_id":%q,"dialog":"linked","allow_thread_replies":%t,"allow_channel_posts":%t}]}`, testAppID, id, threads, posts)}
 }
 func testSender(rest *restClient, id string) *sender {
 	return newSender(rest, deliveryPolicy{store: fixturePolicy(id, true, true), appID: testAppID})
+}
+
+func TestDialogsDefaultOffEvenWithSendRights(t *testing.T) {
+	for _, cfg := range []string{
+		`{"app_id":"a"}`,
+		`{"app_id":"a","channel_policy":[]}`,
+		`{"app_id":"a","channel_policy":[{"channel_id":"c","allow_thread_replies":true,"allow_channel_posts":true}]}`,
+		`{"app_id":"a","channel_policy":[{"channel_id":"c","allow_thread_replies":true,"dialog":"other"}]}`,
+	} {
+		for _, kind := range []channel.ChatType{channel.ChatTypeP2P, channel.ChatTypeGroup} {
+			if allowsConversation([]byte(cfg), kind, "c") {
+				t.Fatalf("enabled by default: %s", cfg)
+			}
+		}
+	}
+}
+
+func TestDiscussionOnlyForAddressedHumanChannelText(t *testing.T) {
+	owner := uuid.NewString()
+	config := []byte(fmt.Sprintf(`{"app_id":"a","channel_policy":[{"channel_id":"c","allow_thread_replies":true,"dialog":"everyone","discussion_owner":%q}]}`, owner))
+	inst := engine.ResolvedInstallation{Platform: db.ChannelInstallation{Config: config}}
+	for _, tc := range []struct {
+		text, kind, id  string
+		rootByBot, want bool
+	}{
+		{"@helper status?", "O", "c", false, true},
+		{"status?", "P", "c", true, true},
+		{"status?", "P", "c", false, false},
+		{"@helper status?", "D", "c", false, false},
+		{"@helper status?", "O", "other", false, false},
+		{"@helper /new test", "O", "c", false, false},
+		{"@helper /clear", "O", "c", false, false},
+		{"@helper /issue title", "O", "c", false, false},
+	} {
+		msg, ok := inboundFromPosted(Post{ID: "p", ChannelID: tc.id, UserID: "human", Message: tc.text}, postedData{ChannelType: tc.kind}, inboundParams{appID: "a", botUsername: "helper", rootAuthoredByBot: tc.rootByBot})
+		if !ok || discussionFor(inst, msg).Valid != tc.want {
+			t.Errorf("%+v: discussion eligibility mismatch", tc)
+		}
+	}
+}
+
+func TestDiscussionTriggerRequiresAnApprover(t *testing.T) {
+	grant := ChannelPermission{ChannelID: "c", AllowThreadReplies: true, Dialog: DialogEveryone}
+	config := []byte(`{"app_id":"a","channel_policy":[{"channel_id":"c","allow_thread_replies":true,"dialog":"everyone"}]}`)
+	if allowsConversation(config, channel.ChatTypeGroup, "c") {
+		t.Fatal("enabled a discussion without an approver")
+	}
+	save := func(actor string) {
+		t.Helper()
+		policy, err := EncodePolicy(config, []ChannelPermission{grant}, actor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		config = []byte(fmt.Sprintf(`{"app_id":"a","channel_policy":%s}`, policy))
+	}
+	owner := uuid.New()
+	save(owner.String())
+	grant.AllowChannelPosts = true
+	save(uuid.NewString())
+	if !allowsConversation(config, channel.ChatTypeGroup, "c") || DiscussionOwner(config, "c").Bytes != owner {
+		t.Fatal("changing send rights moved the trigger to another user")
+	}
+	grant.Dialog = DialogLinked
+	save(uuid.NewString())
+	if DiscussionOwner(config, "c").Valid || !allowsConversation(config, channel.ChatTypeGroup, "c") {
+		t.Fatal("switching to linked-only must revoke the trigger but keep linked conversations")
+	}
 }
 
 func TestChannelPermissions(t *testing.T) {
@@ -106,7 +177,7 @@ func TestPolicyRecheckedAndLongPostPreflight(t *testing.T) {
 		t.Fatal("unconfigured allowed explicit send")
 	}
 	msg := groupInbound("question")
-	if _, err := s.reply(t.Context(), msg, "legacy"); err != nil || rec.posts[1].RootID != msg.MessageID {
+	if _, err := s.reply(t.Context(), msg, "legacy"); err == nil || len(rec.posts) != 1 {
 		t.Fatal("legacy reply", err)
 	}
 	for _, cfg := range []string{fmt.Sprintf(`{"app_id":%q,"channel_policy":[]}`, testAppID), fmt.Sprintf(`{"app_id":%q,"channel_policy":null}`, testAppID), fixturePolicy("other", true, true).config, "{", `{"app_id":"replacement"}`} {
@@ -125,7 +196,7 @@ func TestPolicyRecheckedAndLongPostPreflight(t *testing.T) {
 	if _, err := s.reply(t.Context(), msg, "deny"); err == nil {
 		t.Fatal("unknown type")
 	}
-	if len(rec.posts) != 2 {
+	if len(rec.posts) != 1 {
 		t.Fatalf("got %d posts", len(rec.posts))
 	}
 }
@@ -192,12 +263,13 @@ func TestPostFailureIsSafeAndNeverRetried(t *testing.T) {
 
 type outboundFixture struct {
 	*policyFixture
+	task     db.AgentTaskQueue
 	delivery db.ChannelTaskDelivery
 	recorded int
 }
 
 func (f *outboundFixture) GetAgentTask(context.Context, pgtype.UUID) (db.AgentTaskQueue, error) {
-	return db.AgentTaskQueue{}, nil
+	return f.task, nil
 }
 func (f *outboundFixture) TaskHasChannelIngestedMessages(context.Context, pgtype.UUID) (bool, error) {
 	return true, nil
@@ -213,6 +285,32 @@ func (f *outboundFixture) RecordChannelOutboundMessage(context.Context, db.Recor
 	return nil
 }
 
+func TestDiscussionSilenceAndRevocation(t *testing.T) {
+	h := newReplierHarness(t)
+	cfg := h.inst.Platform.(db.ChannelInstallation).Config
+	owner := uuid.New()
+	app := DecodePublicConfig(cfg).AppID
+	grant := fmt.Sprintf(`[{"channel_id":"dev","allow_thread_replies":true,"dialog":"everyone","discussion_owner":%q}]`, owner.String())
+	f := &outboundFixture{policyFixture: &policyFixture{config: strings.TrimSuffix(string(cfg), "}") + `,"channel_policy":` + grant + "}"}, delivery: db.ChannelTaskDelivery{
+		ChannelType: "mattermost", ChatType: string(channel.ChatTypeGroup), ChannelChatID: "dev:root", ChannelThreadID: nullText("root"), ChannelMessageID: nullText("p1"),
+		Config: []byte(fmt.Sprintf(`{"channel_id":"dev","trigger_owner":%q,"app_id":%q}`, owner.String(), app))}}
+	f.task.OriginatorUserID = pgtype.UUID{Bytes: owner, Valid: true}
+	out := NewOutbound(f, nil, nil, nil)
+	send := func(text string) error {
+		return out.processEvent(t.Context(), events.Event{ChatSessionID: uuid.NewString(), TaskID: uuid.NewString(), Payload: protocol.ChatDonePayload{Content: text}})
+	}
+	if err := send("  [[MULTICA_SILENT]]\n"); err != nil || len(h.sent()) != 0 || f.recorded != 0 {
+		t.Fatal("silence published", err)
+	}
+	if err := send("reply"); err != nil || len(h.sent()) != 1 || h.sent()[0].RootID != "root" {
+		t.Fatal("missing reply in original thread", err)
+	}
+	f.config = strings.Replace(f.config, `"dialog":"everyone"`, `"dialog":"off"`, 1)
+	if err := send("late"); !errors.Is(err, errThread) || len(h.sent()) != 1 {
+		t.Fatal("replied after revocation", err)
+	}
+}
+
 func TestChatDoneEnforcesPolicyOnOriginalMention(t *testing.T) {
 	h := newReplierHarness(t)
 	cfg := h.inst.Platform.(db.ChannelInstallation).Config
@@ -223,7 +321,7 @@ func TestChatDoneEnforcesPolicyOnOriginalMention(t *testing.T) {
 	setPolicy := func(policy string) {
 		f.config = strings.TrimSuffix(string(cfg), "}") + `,"channel_policy":` + policy + "}"
 	}
-	setPolicy(`[{"channel_id":"chan1","allow_channel_posts":true}]`)
+	setPolicy(`[{"channel_id":"chan1","allow_channel_posts":true,"dialog":"linked"}]`)
 	if err := out.processEvent(t.Context(), e); err != nil {
 		t.Fatal(err)
 	}
@@ -235,8 +333,8 @@ func TestChatDoneEnforcesPolicyOnOriginalMention(t *testing.T) {
 		t.Fatalf("nested mention: %v", err)
 	}
 	f.config = string(cfg)
-	if err := out.processEvent(t.Context(), e); err != nil {
-		t.Fatal(err)
+	if err := out.processEvent(t.Context(), e); err == nil {
+		t.Fatal("legacy delivery should be muted")
 	}
 	setPolicy("[]")
 	f.delivery.ChatType = string(channel.ChatTypeP2P)
@@ -246,7 +344,7 @@ func TestChatDoneEnforcesPolicyOnOriginalMention(t *testing.T) {
 	if err := out.processEvent(t.Context(), e); err != nil {
 		t.Fatal(err)
 	}
-	if posts := h.sent(); len(posts) != 3 || f.recorded != 3 || posts[1].RootID != "p1" || posts[2].ChannelID != "dm" {
+	if posts := h.sent(); len(posts) != 2 || f.recorded != 2 || posts[1].ChannelID != "dm" {
 		t.Fatalf("legacy and DM delivery: %+v ledger=%d", posts, f.recorded)
 	}
 }

@@ -17,7 +17,7 @@ import { ChannelChatDemo } from "@/components/demos/channel-chat-demo";
 |  | Feishu / Lark | Slack | DingTalk | WeCom | Telegram | Mattermost | WeChat |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 설치 방법 | Multica에서 QR 코드를 만든 뒤 Feishu로 스캔해 승인 | Slack에서 app을 만든 뒤 두 token을 Multica에 입력 | 사내 app과 Stream 모드 로봇을 만든 뒤 AppKey와 AppSecret을 Multica에 입력 | WeCom 관리자 콘솔에서 장기 연결을 켠 스마트 봇을 만든 뒤 Bot ID와 Secret을 Multica에 입력 | @BotFather에서 Bot을 만든 뒤 token을 Multica에 입력 | Mattermost 시스템 콘솔에서 봇 계정을 만든 뒤 서버 URL과 액세스 토큰을 Multica에 입력 | 본인의 WeChat 계정으로 QR 코드 스캔 |
-| 에이전트와 DM | 지원 | 지원 | 지원 | 지원 | 지원 | 지원 | QR 코드를 스캔한 계정만 지원 |
+| 에이전트와 DM | 지원 | 지원 | 지원 | 지원 | 지원 | 기본적으로 꺼짐 | QR 코드를 스캔한 계정만 지원 |
 | 그룹 채팅 또는 채널 | Bot을 @멘션하면 트리거 | Bot을 @멘션하면 트리거 | Bot을 @멘션하면 트리거 | Bot을 @멘션하면 트리거 | Bot을 @멘션하거나 Bot에 답장하면 트리거 | 봇을 @멘션하거나 봇이 시작한 스레드에서 답글을 달면 트리거 | 지원하지 않음 |
 | 태스크 만들기 | `/issue` 메시지 명령으로 입력 내용을 바로 생성 | `/issue` slash 명령으로 에이전트가 설명을 정리한 뒤 생성 | `/issue` 메시지 명령으로 입력 내용을 바로 생성 | `/issue` 메시지 명령으로 입력 내용을 바로 생성 | `/issue` 메시지 명령으로 입력 내용을 바로 생성 | `/issue` 메시지 명령으로 입력 내용을 바로 생성 | `/issue` 메시지 명령으로 입력 내용을 바로 생성 |
 | 명령 확인 | `/help` | `@Multica /help` | `/help` | `/help` | `/help` | `/help` | `/help` |
@@ -25,7 +25,7 @@ import { ChannelChatDemo } from "@/components/demos/channel-chat-demo";
 | 현재 Chat 컨텍스트 지우기 | `/clear [메시지]` | DM: `/clear [메시지]`, 채널/thread: `@Multica /clear [메시지]` | `/clear [메시지]` | `/clear [메시지]` | `/clear [메시지]` | `/clear [메시지]` | `/clear [메시지]` |
 | 연결 방식 | 플랫폼 장기 연결 | Socket Mode | Stream 모드 | 플랫폼 장기 연결 | `getUpdates` long polling | WebSocket | iLink 롱 폴링 |
 
-새 Mattermost 봇은 DM에 답할 수 있습니다. 채널 답글과 명령 확인을 허용하려면 봇마다 [채널 권한](/mattermost-bot-integration)을 설정하세요.
+업그레이드 후에도 Mattermost 대화는 기본적으로 꺼져 있습니다. [채널 권한](/mattermost-bot-integration)과 연결된 계정의 DM을 따로 설정하세요. 모든 참여자가 에이전트와 도구를 실행하고 답변에 이슈의 내부 댓글이 노출될 수 있으므로 ‘모든 참여자’는 신뢰하는 채널에서만 켜세요.
 
 새 연결은 현재 중국 본토 버전 Feishu에서만 만들 수 있습니다. 기존 국제 버전 Lark 연결은 계속 사용하고 관리할 수 있습니다.
 
@@ -50,7 +50,7 @@ Telegram은 이미지, 파일, 영상, 음성을 첨부파일로 에이전트에
 
 1. Multica가 Bot을 기준으로 해당 워크스페이스와 에이전트를 찾습니다.
 2. 그룹이나 채널에서는 플랫폼 규칙에 따라 Bot을 대상으로 한 메시지인지 확인합니다. DM에는 멘션이 필요 없습니다.
-3. Multica가 보낸 사람의 계정 연결 여부, 워크스페이스 멤버 자격, 에이전트 실행 권한을 확인합니다.
+3. Multica가 보낸 사람의 계정 연결 여부, 워크스페이스 멤버 자격, 에이전트 실행 권한을 확인합니다. 모든 참여자에게 열린 Mattermost 대화는 설정한 관리자의 권한을 확인합니다.
 4. 메시지가 [에이전트 대화](/chat)에 들어가고 실행이 하나 생성됩니다.
 5. 에이전트의 답변이 원래 DM 또는 스레드로 돌아옵니다.
 
@@ -86,9 +86,11 @@ Slack DM에서는 `/new`과 `/clear`가 네이티브 slash 명령입니다. 네�
 
 WeChat은 QR 코드를 스캔할 때 해당 WeChat 계정을 연결을 시작한 Multica 사용자에게 연결합니다. 메시지는 그 사용자의 워크스페이스 권한으로 실행됩니다. 본인 계정으로 스캔하고 QR 코드를 공유하지 마세요. 다른 계정이나 그룹의 메시지는 받지 않습니다.
 
-Feishu/Lark, Slack, DingTalk, WeCom, Telegram, Mattermost에서는 멤버가 Bot에 처음 메시지를 보내면 계정 연결 링크를 받습니다. Multica에 로그인하면 플랫폼 계정이 현재 워크스페이스 멤버와 연결됩니다.
+Feishu/Lark, Slack, DingTalk, WeCom, Telegram에서는 멤버가 Bot에 처음 메시지를 보내면 계정 연결 링크를 받습니다. Multica에 로그인하면 플랫폼 계정이 현재 워크스페이스 멤버와 연결됩니다.
 
-연결을 마친 뒤에만 Multica가 에이전트를 실행합니다. 메시지마다 계정 연결과 워크스페이스 멤버 자격을 다시 확인하므로 워크스페이스를 떠난 뒤에는 Bot으로 해당 에이전트를 계속 사용할 수 없습니다.
+연결이 필요한 대화에서는 메시지마다 계정 연결과 워크스페이스 멤버 자격을 확인합니다.
+
+Mattermost 연결 링크는 DM이 켜져 있을 때만 DM으로 전송됩니다. 모든 참여자에게 열린 대화는 별도 세션을 사용하며 계정 연결이 필요 없습니다.
 
 <Callout type="info">
 계정 연결은 보낸 사람의 신원을 확인하는 데만 사용됩니다. 채팅 플랫폼의 다른 멤버가 자동으로 Multica 워크스페이스에 참여하지는 않습니다.

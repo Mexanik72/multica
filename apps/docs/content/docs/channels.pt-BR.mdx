@@ -25,7 +25,7 @@ O WeCom ainda não está disponível no Multica Cloud. Em instalações auto-hos
 | Limpar o contexto do Chat atual | `/clear [message]` | DM: `/clear [message]`; canal/thread: `@Multica /clear [message]` | `/clear [message]` | `/clear [message]` | `/clear [message]` | `/clear [message]` |
 | Conexão | Conexão longa da plataforma | Socket Mode | Modo Stream | Conexão longa da plataforma | Long polling via `getUpdates` | Long polling via iLink |
 
-Novos bots do Mattermost podem responder por mensagem direta. Para permitir respostas nos canais, inclusive confirmações de comandos, configure as [permissões de cada bot](/mattermost-bot-integration).
+As conversas do Mattermost começam desativadas, inclusive após atualizar. Configure as [permissões de canal](/mattermost-bot-integration) e as DMs de contas vinculadas separadamente. Use Todos apenas em canais confiáveis. Qualquer membro pode executar o agente com suas ferramentas e as respostas podem revelar comentários internos da tarefa.
 
 No momento, novas conexões estão abertas apenas para o Feishu da China continental; conexões internacionais existentes do Lark continuam funcionando e ainda podem ser gerenciadas.
 
@@ -49,7 +49,7 @@ Guias passo a passo:
 
 1. O Multica resolve o bot para seu espaço de trabalho e agente correspondentes.
 2. Em grupos ou canais, mencione o bot com `@`. No Telegram, você também pode responder diretamente a uma mensagem dele. DMs não exigem menção.
-3. O Multica verifica se o remetente vinculou a conta, faz parte do espaço de trabalho e tem permissão para executar o agente.
+3. O Multica verifica se o remetente vinculou a conta, faz parte do espaço de trabalho e tem permissão para executar o agente. Para conversas do Mattermost abertas a todos, o Multica verifica as permissões de quem as ativou.
 4. A mensagem entra em uma sessão de [chat de agente](/chat) e uma execução é criada.
 5. A resposta do agente volta para a DM ou thread original.
 
@@ -86,7 +86,9 @@ No WeChat, escanear o QR code vincula aquela conta do WeChat ao usuário do Mult
 
 No Feishu/Lark, Slack, DingTalk, WeCom e Telegram, na primeira vez que um membro envia mensagem ao bot, ele recebe um link de vínculo de conta. Após entrar no Multica, a conta da plataforma é vinculada à sua participação no espaço de trabalho atual.
 
-O Multica só executa o agente depois que o vínculo for concluído. Cada mensagem verifica novamente o vínculo da conta e a participação no espaço de trabalho; após sair de um espaço de trabalho, o bot não pode mais ser usado para acessá-lo.
+Nas conversas que exigem vínculo, o Multica verifica o vínculo e a participação no espaço de trabalho a cada mensagem.
+
+No Mattermost, links de vínculo são enviados apenas por DMs habilitadas. Conversas abertas a todos têm uma sessão separada e dispensam o vínculo.
 
 <Callout type="info">
 O vínculo de conta apenas confirma quem é o remetente. Outros membros na plataforma de chat não são adicionados automaticamente ao espaço de trabalho do Multica.

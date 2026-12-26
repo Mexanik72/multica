@@ -20,6 +20,7 @@ func TestRuntimeRetirementUsesIndexes(t *testing.T) {
 		"channel_installation", "channel_chat_session_binding", "channel_chat_context_generation",
 		"dingtalk_group_presence", "dingtalk_bot_identity", "dingtalk_group_route",
 		"channel_reply_delivery", "channel_task_delivery", "channel_outbound_message",
+		"mattermost_issue_thread",
 		"channel_outbound_card_message", "channel_binding_token", "channel_user_binding",
 		"channel_inbound_message_dedup", "channel_inbound_audit",
 	} {

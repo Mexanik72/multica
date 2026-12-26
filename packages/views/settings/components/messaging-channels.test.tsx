@@ -687,6 +687,8 @@ describe("shared connection dialog", () => {
 });
 
 describe("workspace overview", () => {
+  const channels = ["lark", "slack", "dingtalk", "wecom", "telegram", "mattermost", "weixin"];
+
   it("does not show WeCom while loading or when disabled, even for owners", async () => {
     state.role = "owner";
     vi.mocked(api.listWecomInstallations).mockResolvedValue({
@@ -695,7 +697,7 @@ describe("workspace overview", () => {
     });
     show(<ChannelsTab />);
     expect(screen.queryByText("WeCom")).toBeNull();
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(5));
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(channels.length - 1));
     expect(screen.queryByText("WeCom")).toBeNull();
   });
 
@@ -741,8 +743,8 @@ describe("workspace overview", () => {
     expect(screen.queryByText("Who can connect")).toBeNull();
     expect(screen.getAllByText("Agent owner or workspace admin")).toHaveLength(4);
     expect(screen.getAllByText("Workspace admins only")).toHaveLength(3);
-    expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(7);
-    for (const channel of ["lark", "slack", "dingtalk", "wecom", "telegram", "mattermost", "weixin"]) {
+    expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(channels.length);
+    for (const channel of channels) {
       expect(
         document.querySelector(`[data-settings-anchor="${channel}"]`),
       ).not.toBeNull();
@@ -759,7 +761,7 @@ describe("workspace overview", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "Scan again" }));
       await waitFor(() => expect(api[method]).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(6));
+      await waitFor(() => expect(screen.getAllByRole("button", { name: "Connect" })).toHaveLength(channels.length));
     },
   );
 });

@@ -309,18 +309,22 @@ func TestChannelConnectIgnoresUnaddressedChatter(t *testing.T) {
 	}
 }
 
-// A mention-free reply inside a thread the bot rooted is a continuation, so it
-// counts as addressed. This is the one addressing rule that costs a REST call.
-func TestChannelConnectThreadRootedByBotIsAddressed(t *testing.T) {
+func TestChannelConnectBotThreadRequiresExplicitMentionOnEveryReply(t *testing.T) {
 	f := newFakeMattermost(t)
 	f.mu.Lock()
-	f.postsByID["root1"] = Post{ID: "root1", UserID: testBotID, Message: "here is what I found"}
+	f.postsByID["root1"] = Post{ID: "root1", ChannelID: "chan1", UserID: testBotID, Message: "here is what I found"}
 	f.mu.Unlock()
-	f.queue(postedFrame(Post{
-		ID: "p1", UserID: "u1", ChannelID: "chan1", RootID: "root1", Message: "can you expand on that?",
-	}, "O", "@alice"))
-
-	received := make(chan channel.InboundMessage, 2)
+	reply := func(id, text string) map[string]any {
+		return postedFrame(Post{ID: id, ChannelID: "chan1", RootID: "root1", UserID: "u1", Message: text}, "O", "@alice")
+	}
+	f.queue(
+		reply("plain", "thanks"),
+		reply("command", "/issue new issue"),
+		reply("broadcast", "@channel what changed?"),
+		reply("mentioned", "could @"+testBotUsername+" expand on that?"),
+		reply("followup", "and one more thing"),
+	)
+	received := make(chan channel.InboundMessage, 5)
 	ch := buildChannel(t, f, func(_ context.Context, msg channel.InboundMessage) error {
 		received <- msg
 		return nil
@@ -328,14 +332,20 @@ func TestChannelConnectThreadRootedByBotIsAddressed(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = ch.Connect(ctx) }()
-
-	select {
-	case msg := <-received:
-		if !msg.AddressedToBot {
-			t.Fatal("AddressedToBot = false, want true for a reply in a bot-rooted thread")
+	for range 5 {
+		select {
+		case msg := <-received:
+			mentioned := msg.MessageID == "mentioned"
+			if msg.AddressedToBot != mentioned {
+				t.Fatalf("unexpected addressing for %q: %t", msg.MessageID, msg.AddressedToBot)
+			}
+			raw, err := decodeMattermostRaw(msg)
+			if err != nil || (raw.BotRoot != "") != mentioned {
+				t.Fatalf("wrong opening post context for %q: %v", msg.MessageID, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("missing thread reply")
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("no inbound message within 5s")
 	}
 }
 
@@ -548,30 +558,6 @@ func TestRegisterMattermost(t *testing.T) {
 	if _, ok := reg.Lookup(TypeMattermost); !ok {
 		t.Fatal("factory not registered under TypeMattermost")
 	}
-}
-
-func TestRootAuthorCache(t *testing.T) {
-	c := newRootAuthorCache(2)
-	if _, ok := c.get("missing"); ok {
-		t.Error("empty cache reported a hit")
-	}
-	c.put("a", true)
-	if v, ok := c.get("a"); !ok || !v {
-		t.Errorf("get(a) = %v, %v; want true, true", v, ok)
-	}
-	// Overflow drops the map wholesale — a miss only costs one REST call, so
-	// LRU bookkeeping would buy nothing measurable.
-	c.put("b", false)
-	c.put("c", true)
-	if len(c.entries) > 2 {
-		t.Errorf("cache holds %d entries, want the limit respected", len(c.entries))
-	}
-	// A nil cache is safe to use, so the channel can be constructed without one.
-	var nilCache *rootAuthorCache
-	if _, ok := nilCache.get("x"); ok {
-		t.Error("nil cache reported a hit")
-	}
-	nilCache.put("x", true)
 }
 
 func TestReplyRoot(t *testing.T) {

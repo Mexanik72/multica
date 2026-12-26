@@ -134,6 +134,7 @@ func startLiveChannel(t *testing.T, env e2eEnv) *liveChannel {
 	// The token is stored plaintext here because deps.Decrypt is nil; the
 	// production path seals it with secretbox (see install.go).
 	cfg, err := json.Marshal(installConfig{
+		DirectMessages:       true,
 		AppID:                installationKey(env.URL, env.BotUserID),
 		ServerURL:            env.URL,
 		BotUserID:            env.BotUserID,
@@ -399,6 +400,7 @@ func TestE2EAcceptedMentionGetsEyesReaction(t *testing.T) {
 		t.Fatal("the channel mention did not reach the adapter as an addressed message")
 	}
 	cfg, err := json.Marshal(installConfig{
+		DirectMessages:       true,
 		ServerURL:            env.URL,
 		BotUserID:            env.BotUserID,
 		AccessTokenEncrypted: base64Std(env.BotToken),
@@ -457,29 +459,27 @@ func TestE2EBroadcastMentionDoesNotAddressTheBot(t *testing.T) {
 	}
 }
 
-// A mention-free reply inside a thread the bot itself rooted must count as
-// addressed. This is the one addressing rule that costs a REST lookup, and the
-// only way to prove it is against a server that really threads posts.
-func TestE2EReplyInBotRootedThreadIsAddressed(t *testing.T) {
+func TestE2EBotThreadNeedsMentionOnEveryReply(t *testing.T) {
 	env := requireE2E(t)
 	lc := startLiveChannel(t, env)
-
-	root := postAs(t, env, env.BotToken, Post{ChannelID: env.ChannelID, Message: "here is what I found"})
-	reply := postAs(t, env, env.HumanToken, Post{
-		ChannelID: env.ChannelID,
-		RootID:    root.ID,
-		Message:   "can you expand on that?",
-	})
-
-	msg, ok := lc.await(t, reply.ID, 30*time.Second)
-	if !ok {
-		t.Fatal("the thread reply never reached the engine handler")
-	}
-	if !msg.AddressedToBot {
-		t.Error("AddressedToBot = false for a reply in a bot-rooted thread, want true")
-	}
-	if msg.Source.ThreadID != root.ID {
-		t.Errorf("ThreadID = %q, want the root %q", msg.Source.ThreadID, root.ID)
+	root := postAs(t, env, env.BotToken, Post{ChannelID: env.ChannelID, Message: "Build complete"})
+	for _, tc := range []struct {
+		text      string
+		mentioned bool
+	}{
+		{"thanks", false},
+		{"what changed, @" + env.BotUsername + "?", true},
+		{"and this?", false},
+	} {
+		reply := postAs(t, env, env.HumanToken, Post{ChannelID: env.ChannelID, RootID: root.ID, Message: tc.text})
+		msg, ok := lc.await(t, reply.ID, 30*time.Second)
+		if !ok || msg.AddressedToBot != tc.mentioned || msg.Source.ThreadID != root.ID {
+			t.Fatalf("incorrect thread routing for %q", tc.text)
+		}
+		raw, err := decodeMattermostRaw(msg)
+		if err != nil || (raw.BotRoot == root.Message) != tc.mentioned {
+			t.Fatalf("incorrect thread context for %q: %v", tc.text, err)
+		}
 	}
 }
 

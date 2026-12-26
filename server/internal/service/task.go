@@ -2523,13 +2523,32 @@ func (s *TaskService) enqueueChatTaskTx(
 		mediaPendingUntil = pgtype.Timestamptz{}
 	}
 
+	// A channel member supplies the message, but only the persisted trigger
+	// owner authorizes a discussion. Never record the owner as the speaker.
+	speaker := initiatorUserID
+	if requireDelivery && binding.ChannelType == "mattermost" {
+		var route struct {
+			TriggerOwner string `json:"trigger_owner"`
+		}
+		if err := json.Unmarshal(binding.Config, &route); err != nil {
+			return db.AgentTaskQueue{}, err
+		}
+		if route.TriggerOwner != "" {
+			if route.TriggerOwner != util.UUIDToString(initiatorUserID) {
+				return db.AgentTaskQueue{}, errors.New("channel trigger owner changed")
+			}
+			attr := attribution.TriggerOwner(initiatorUserID, attribution.EvidenceChat, chatSession.ID)
+			prepared.attrSource, _, prepared.attrEvidenceKind, _ = attributionCreateParams(attr)
+			speaker = pgtype.UUID{}
+		}
+	}
 	task, err := qtx.CreateChatTask(ctx, db.CreateChatTaskParams{
 		ID:                   dbid.NewV7(),
 		AgentID:              chatSession.AgentID,
 		RuntimeID:            agent.RuntimeID,
 		Priority:             2,
 		ChatSessionID:        chatSession.ID,
-		InitiatorUserID:      initiatorUserID,
+		InitiatorUserID:      speaker,
 		FireAt:               mediaPendingUntil,
 		OriginatorUserID:     initiatorUserID,
 		AccountableUserID:    prepared.accountableUser,

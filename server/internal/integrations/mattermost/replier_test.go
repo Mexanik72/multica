@@ -87,6 +87,7 @@ func newReplierHarness(t *testing.T) *replierHarness {
 	t.Cleanup(srv.Close)
 
 	cfg, err := json.Marshal(installConfig{
+		DirectMessages:       true,
 		AppID:                testAppID,
 		ServerURL:            srv.URL,
 		BotUserID:            testBotID,

@@ -16,11 +16,12 @@ import (
 )
 
 type mattermostPolicyResponse struct {
-	Configured  bool                           `json:"configured"`
-	Channels    []mattermost.ChannelPermission `json:"channels"`
-	Available   []mattermost.MemberChannel     `json:"available"`
-	Unreachable bool                           `json:"unreachable"`
-	LastRefusal *mattermostRefusal             `json:"last_refusal,omitempty"`
+	DirectMessages bool                           `json:"direct_messages"`
+	Configured     bool                           `json:"configured"`
+	Channels       []mattermost.ChannelPermission `json:"channels"`
+	Available      []mattermost.MemberChannel     `json:"available"`
+	Unreachable    bool                           `json:"unreachable"`
+	LastRefusal    *mattermostRefusal             `json:"last_refusal,omitempty"`
 }
 
 type mattermostRefusal struct {
@@ -62,9 +63,11 @@ func (h *Handler) MattermostPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	available, lookupErr := h.MattermostInstall.MemberChannels(ctx, row)
+	direct := mattermost.DecodePublicConfig(row.Config).DirectMessages
 	if r.Method == http.MethodPut {
 		var input struct {
-			Channels []mattermost.ChannelPermission `json:"channels"`
+			DirectMessages *bool                          `json:"direct_messages"`
+			Channels       []mattermost.ChannelPermission `json:"channels"`
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 		d.DisallowUnknownFields()
@@ -77,15 +80,43 @@ func (h *Handler) MattermostPolicy(w http.ResponseWriter, r *http.Request) {
 			previous[p.ChannelID] = p
 		}
 		seen := map[string]bool{}
-		for _, p := range input.Channels {
+		if input.DirectMessages != nil {
+			direct = *input.DirectMessages
+		}
+		for i, p := range input.Channels {
 			if p.ChannelID == "" || seen[p.ChannelID] {
 				writeError(w, 400, "invalid or duplicate channel")
 				return
 			}
 			seen[p.ChannelID] = true
 			old, exists := previous[p.ChannelID]
+			switch p.Dialog {
+			case "", mattermost.DialogOff:
+				input.Channels[i].Dialog = mattermost.DialogOff
+			case mattermost.DialogLinked:
+				if !p.AllowThreadReplies && !p.AllowChannelPosts {
+					writeError(w, 400, "linked discussions require a reply permission")
+					return
+				}
+			case mattermost.DialogEveryone:
+			default:
+				writeError(w, 400, "unknown conversation mode")
+				return
+			}
+			if p.Dialog == mattermost.DialogEveryone && !p.AllowThreadReplies {
+				writeError(w, 400, "unlinked discussions require thread replies")
+				return
+			}
+			if p.Dialog == mattermost.DialogEveryone && !mattermost.DiscussionOwner(row.Config, p.ChannelID).Valid {
+				agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: row.AgentID, WorkspaceID: ws})
+				if err != nil || agent.ArchivedAt.Valid || !h.canInvokeAgent(ctx, agent, "member", requestUserID(r), "", uuidToString(ws)) {
+					writeError(w, 403, "enabling unlinked discussions requires permission to run this agent")
+					return
+				}
+			}
 			// Removing or narrowing access must work even during a Mattermost outage.
-			if exists && (!p.AllowChannelPosts || old.AllowChannelPosts) && (!p.AllowThreadReplies || old.AllowThreadReplies) {
+			narrow := p.Dialog == "" || p.Dialog == mattermost.DialogOff || p.Dialog == old.Dialog || old.Dialog == mattermost.DialogEveryone
+			if exists && (!p.AllowChannelPosts || old.AllowChannelPosts) && (!p.AllowThreadReplies || old.AllowThreadReplies) && narrow {
 				continue
 			}
 			if lookupErr != nil {
@@ -97,8 +128,12 @@ func (h *Handler) MattermostPolicy(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		data, _ := json.Marshal(input.Channels)
-		_, err = h.Queries.SetMattermostPolicy(ctx, db.SetMattermostPolicyParams{ID: id, WorkspaceID: ws, Policy: data, AppID: mattermost.DecodePublicConfig(row.Config).AppID})
+		data, err := mattermost.EncodePolicy(row.Config, input.Channels, requestUserID(r))
+		if err != nil {
+			writeError(w, 500, "cannot encode channel permissions")
+			return
+		}
+		_, err = h.Queries.SetMattermostPolicy(ctx, db.SetMattermostPolicyParams{ID: id, WorkspaceID: ws, Policy: data, DirectMessages: direct, AppID: mattermost.DecodePublicConfig(row.Config).AppID})
 		if err != nil {
 			writeError(w, 409, "cannot save permissions; reload this installation")
 			return
@@ -106,7 +141,7 @@ func (h *Handler) MattermostPolicy(w http.ResponseWriter, r *http.Request) {
 		permissions = input.Channels
 		h.publish(protocol.EventMattermostInstallationCreated, uuidToString(ws), "user", requestUserID(r), map[string]any{"id": uuidToString(id)})
 	}
-	out := mattermostPolicyResponse{LastRefusal: lastRefusal, Configured: permissions != nil, Channels: permissions, Available: available, Unreachable: lookupErr != nil}
+	out := mattermostPolicyResponse{DirectMessages: direct, LastRefusal: lastRefusal, Configured: permissions != nil, Channels: permissions, Available: available, Unreachable: lookupErr != nil}
 	if out.Channels == nil {
 		out.Channels = []mattermost.ChannelPermission{}
 	}

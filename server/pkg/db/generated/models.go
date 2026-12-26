@@ -1781,6 +1781,14 @@ type MaintenanceJob struct {
 	CompletedAt    pgtype.Timestamptz `json:"completed_at"`
 }
 
+type MattermostIssueThread struct {
+	InstallationID pgtype.UUID `json:"installation_id"`
+	AppID          string      `json:"app_id"`
+	ChannelID      string      `json:"channel_id"`
+	RootID         string      `json:"root_id"`
+	IssueID        pgtype.UUID `json:"issue_id"`
+}
+
 type McpCallLog struct {
 	ID              pgtype.UUID        `json:"id"`
 	WorkspaceID     pgtype.UUID        `json:"workspace_id"`

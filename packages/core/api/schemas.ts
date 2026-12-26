@@ -5723,11 +5723,13 @@ export const EMPTY_REDEEM_TELEGRAM_BINDING_TOKEN_RESPONSE: RedeemTelegramBinding
 };
 
 export const MattermostPolicySchema = z.object({
+  direct_messages: z.boolean().default(false),
   configured: z.boolean(),
   channels: z.array(z.object({
     channel_id: z.string().min(1),
     allow_thread_replies: z.boolean(),
     allow_channel_posts: z.boolean(),
+    dialog: z.enum(["off", "linked", "everyone"]).catch("off"),
   })),
   available: z.array(z.object({ id: z.string().min(1), name: z.string() })),
   unreachable: z.boolean().default(false),

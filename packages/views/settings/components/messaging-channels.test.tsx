@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Agent } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
@@ -769,12 +770,14 @@ describe("workspace overview", () => {
 describe("Mattermost channel policy", () => {
   const grant = {
     channel_id: "alpha",
+    dialog: "off" as const,
     allow_channel_posts: false,
     allow_thread_replies: true,
   };
   const policy = {
     configured: true,
     channels: [grant],
+    direct_messages: false,
     available: [{ id: "alpha", name: "Engineering" }],
     unreachable: false,
   };
@@ -784,6 +787,60 @@ describe("Mattermost channel policy", () => {
     );
     vi.mocked(api.getMattermostPolicy).mockResolvedValue(policy);
     vi.mocked(api.setMattermostPolicy).mockResolvedValue(policy);
+  });
+  it("warns about internal comments and opts in only the chosen channel", async () => {
+    show(<ChannelsTab />);
+    fireEvent.click(await screen.findByRole("button", { name: /Channel permissions/ }));
+    const mode = await screen.findByRole("combobox", { name: "Conversation · Engineering" });
+    expect(mode).toHaveTextContent("Off");
+    expect(screen.getByText(/mention @helper in every message/i)).toBeVisible();
+    expect(screen.getByText(/internal issue comments/i)).toBeVisible();
+    const user = userEvent.setup();
+    await user.click(mode);
+    await user.click(await screen.findByRole("option", { name: "Everyone" }));
+    expect(mode).toHaveTextContent("Everyone");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", {
+        channels: [{ ...grant, dialog: "everyone" }],
+        direct_messages: false,
+      }),
+    );
+  });
+  it("opts into direct messages without enabling channel conversations", async () => {
+    show(<ChannelsTab />);
+    fireEvent.click(await screen.findByRole("button", { name: /Channel permissions/ }));
+    const direct = await screen.findByRole("switch", { name: "Direct messages" });
+    expect(direct).not.toBeChecked();
+    fireEvent.click(direct);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", {
+        channels: [grant],
+        direct_messages: true,
+      }),
+    );
+  });
+  it("turns off access for everyone when thread replies are revoked", async () => {
+    vi.mocked(api.getMattermostPolicy).mockResolvedValue({
+      ...policy,
+      channels: [{ ...grant, allow_channel_posts: true, dialog: "everyone" }],
+    });
+    show(<ChannelsTab />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Channel permissions/ }),
+    );
+    fireEvent.click(await screen.findByRole("switch", { name: /Thread replies/ }));
+    expect(
+      screen.getByRole("combobox", { name: "Conversation · Engineering" }),
+    ).toHaveTextContent("Off");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", {
+        channels: [{ ...grant, allow_channel_posts: true, allow_thread_replies: false }],
+        direct_messages: false,
+      }),
+    );
   });
   it("saves independent permissions by channel ID from workspace settings", async () => {
     show(<ChannelsTab />);
@@ -795,9 +852,10 @@ describe("Mattermost channel policy", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", [
-        { ...grant, allow_channel_posts: true },
-      ]),
+      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", {
+        channels: [{ ...grant, allow_channel_posts: true }],
+        direct_messages: false,
+      }),
     );
   });
   it("shows a removed bot to a member without edit controls", async () => {
@@ -817,9 +875,10 @@ describe("Mattermost channel policy", () => {
       expect(control).toHaveAttribute("aria-disabled", "true");
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
-  it("allows explicit denial of all legacy replies even when Mattermost is offline", async () => {
+  it("saves an empty allowlist even when Mattermost is offline", async () => {
     vi.mocked(api.getMattermostPolicy).mockResolvedValue({
       configured: false,
+      direct_messages: false,
       available: [],
       channels: [],
       unreachable: true,
@@ -834,7 +893,7 @@ describe("Mattermost channel policy", () => {
     expect(screen.getByText(/Mattermost is unavailable/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", []),
+      expect(api.setMattermostPolicy).toHaveBeenCalledWith("ws-1", "i1", { channels: [], direct_messages: false }),
     );
   });
 });

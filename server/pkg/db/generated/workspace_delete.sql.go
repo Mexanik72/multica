@@ -612,6 +612,9 @@ deleted_channel_task_deliveries AS (
     DELETE FROM channel_task_delivery
     WHERE installation_id IN (SELECT id FROM ws_channel_installations)
 ),
+deleted_mattermost_threads AS (
+    DELETE FROM mattermost_issue_thread WHERE installation_id IN (SELECT id FROM ws_channel_installations)
+),
 deleted_channel_outbound_messages AS (
     DELETE FROM channel_outbound_message
     WHERE installation_id IN (SELECT id FROM ws_channel_installations)

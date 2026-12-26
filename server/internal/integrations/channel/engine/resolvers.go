@@ -94,17 +94,20 @@ type Result struct {
 // opaquely so the set's other ports (binder, replier, typing) reuse it without
 // a re-fetch; the Router never reads Platform.
 type ResolvedInstallation struct {
-	ID              pgtype.UUID
-	WorkspaceID     pgtype.UUID
-	AgentID         pgtype.UUID
-	InstallerUserID pgtype.UUID
-	Active          bool
-	Platform        any
+	ID                   pgtype.UUID
+	WorkspaceID          pgtype.UUID
+	AgentID              pgtype.UUID
+	InstallerUserID      pgtype.UUID
+	Active               bool
+	ConversationDisabled bool
+	Platform             any
 }
 
-// ResolvedIdentity is the sender mapped to a Multica user.
+// UserID authorizes the run. For a channel trigger this is the member
+// who enabled it, while the message author is the platform sender.
 type ResolvedIdentity struct {
-	UserID pgtype.UUID
+	UserID         pgtype.UUID
+	ChannelTrigger bool
 }
 
 // EnsureSessionParams carries the inputs for SessionBinder.EnsureSession.
@@ -147,6 +150,7 @@ type StartSessionResult struct {
 // transaction turns it into a DB-clock deadline (now() + budget) so every
 // now()-based consumer reads the same clock that wrote it.
 type AppendParams struct {
+	ChannelTrigger      bool
 	SessionID           pgtype.UUID
 	Sender              pgtype.UUID
 	InstallationID      pgtype.UUID

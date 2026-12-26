@@ -16,7 +16,12 @@ import (
 
 var mattermostID = regexp.MustCompile(`^[a-z0-9]{26}$`)
 
-func (s *InstallService) CallTool(ctx context.Context, store PolicyStore, inst db.ChannelInstallation, taskID pgtype.UUID, name string, args map[string]string) (string, error) {
+type ToolStore interface {
+	PolicyStore
+	RecordMattermostIssueThread(context.Context, db.RecordMattermostIssueThreadParams) error
+}
+
+func (s *InstallService) CallTool(ctx context.Context, store ToolStore, inst db.ChannelInstallation, taskID pgtype.UUID, name string, args map[string]string) (string, error) {
 	permissions, err := ReadPolicy(inst.Config)
 	if err != nil {
 		return "", err
@@ -53,6 +58,7 @@ func (s *InstallService) CallTool(ctx context.Context, store PolicyStore, inst d
 			if !member {
 				p.AllowThreadReplies = false
 				p.AllowChannelPosts = false
+				p.Dialog = DialogOff
 			}
 			rows = append(rows, item{p, n, member})
 		}
@@ -102,6 +108,16 @@ func (s *InstallService) CallTool(ctx context.Context, store PolicyStore, inst d
 	}
 	result, err := newSender(rest, policyFor(store, inst.ID, inst.Config)).Send(ctx, out)
 	s.logger.InfoContext(ctx, "mattermost tool delivery", "task_id", util.UUIDToString(taskID), "installation_id", util.UUIDToString(inst.ID), "channel_id", out.ChatID, "root_id", out.ThreadID, "post_ids", result.MessageIDs, "success", err == nil)
+	// A later chunk can fail after the root has already become visible.
+	if name == "post_to_channel" && len(result.MessageIDs) > 0 && DiscussionOwner(inst.Config, out.ChatID).Valid {
+		linkErr := store.RecordMattermostIssueThread(ctx, db.RecordMattermostIssueThreadParams{
+			WorkspaceID: inst.WorkspaceID, InstallationID: inst.ID, AppID: DecodePublicConfig(inst.Config).AppID,
+			ChannelID: out.ChatID, RootID: result.MessageIDs[0], TaskID: taskID,
+		})
+		if linkErr != nil {
+			return "", errors.New("mattermost: post already published but its discussion could not be linked; do not retry")
+		}
+	}
 	if err != nil {
 		if len(result.MessageIDs) > 0 {
 			return "", fmt.Errorf("mattermost: %d parts already posted; check delivery before retrying: %w", len(result.MessageIDs), err)

@@ -320,6 +320,10 @@ func (r *Router) dispatch(ctx context.Context, set ResolverSet, msg channel.Inbo
 		return r.drop(ctx, set, msg, inst.ID, DropReasonRevokedInstallation), inst, nil
 	}
 
+	if inst.ConversationDisabled {
+		return Result{Outcome: OutcomeDropped, DropReason: DropReasonAccessNotAllowed}, inst, nil
+	}
+
 	// 2. Two-phase dedup claim with owner fencing — before group filter and
 	//    identity so a reconnect replay cannot re-trigger a binding prompt,
 	//    re-write a drop audit, or re-touch the session. Empty MessageID
@@ -435,7 +439,7 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 	// 5-6. Resolve the current Chat route, then either append normally or
 	// atomically create the next Chat route with its optional first turn.
 	sessionCreator := identity.UserID
-	if msg.Source.ChatType == channel.ChatTypeGroup {
+	if msg.Source.ChatType == channel.ChatTypeGroup && !identity.ChannelTrigger {
 		sessionCreator = inst.InstallerUserID
 	}
 
@@ -579,6 +583,7 @@ func (r *Router) processClaimed(ctx context.Context, set ResolverSet, msg channe
 		}
 
 		appendRes, err = set.Session.AppendMessage(ctx, AppendParams{
+			ChannelTrigger:      identity.ChannelTrigger,
 			SessionID:           sessionID,
 			Sender:              identity.UserID,
 			InstallationID:      inst.ID,

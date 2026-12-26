@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -55,6 +56,9 @@ type Outbound struct {
 // outboundTimeout bounds one delivery. Bus delivery is synchronous, so a stuck
 // HTTP call must not wedge the publish call site.
 const outboundTimeout = 15 * time.Second
+
+// SilentReply is consumed only for opt-in discussions.
+const SilentReply = "[[MULTICA_SILENT]]"
 
 // NewOutbound builds the Mattermost outbound subscriber over the generated
 // queries and the token decrypter.
@@ -109,6 +113,13 @@ func (o *Outbound) processEvent(ctx context.Context, e events.Event) error {
 		return nil
 	}
 	binding := bindingFromTaskDelivery(delivery)
+	var route mattermostBindingConfig
+	if len(binding.Config) > 0 && json.Unmarshal(binding.Config, &route) != nil {
+		return errPolicy
+	}
+	if route.TriggerOwner != "" && strings.Contains(content, SilentReply) {
+		return nil
+	}
 	task, err := o.q.GetAgentTask(ctx, taskID)
 	if err != nil {
 		return fmt.Errorf("load agent task: %w", err)
@@ -130,6 +141,9 @@ func (o *Outbound) processEvent(ctx context.Context, e events.Event) error {
 	if inst.Status != "active" || inst.AgentID != task.AgentID {
 		return nil // revoked between trigger and reply
 	}
+	if route.TriggerOwner != "" && (route.AppID != DecodePublicConfig(inst.Config).AppID || route.TriggerOwner != util.UUIDToString(task.OriginatorUserID)) {
+		return errPolicy
+	}
 	creds, err := decodeCredentials(inst.Config, o.decrypt)
 	if err != nil {
 		return fmt.Errorf("decode mattermost credentials: %w", err)
@@ -140,7 +154,7 @@ func (o *Outbound) processEvent(ctx context.Context, e events.Event) error {
 		ChatID:   channelID,
 		Text:     content,
 		ThreadID: threadRoot,
-	}, &replyOrigin{kind: channel.ChatType(binding.ChatType), messageID: binding.LastMessageID.String})
+	}, &replyOrigin{kind: channel.ChatType(binding.ChatType), messageID: binding.LastMessageID.String, triggerOwner: route.TriggerOwner})
 	// A partial send still delivered posts the user can see, so record
 	// provenance for those before reporting the failure.
 	if recErr := o.recordProvenance(ctx, delivery, binding, taskID, channelID, result); recErr != nil && err == nil {

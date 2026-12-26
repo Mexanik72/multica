@@ -15,7 +15,7 @@ import (
 
 // This file is the minimal Mattermost REST surface the adapter needs:
 // GET /users/me (install-time validation and the bot identity),
-// GET /posts/{id} (thread-root authorship for group addressing),
+// GET /posts/{id} (thread quotes and reply targets),
 // POST /posts (outbound), PUT /posts/{id} (reserved for a future streaming
 // edit), and POST /reactions (message acknowledgment). It is a thin
 // hand-rolled client over net/http — the Mattermost API is
@@ -217,9 +217,7 @@ func (c *restClient) createDirectChannel(ctx context.Context, botID, userID stri
 	return channel.ID, err
 }
 
-// GetPost reads one post. The adapter uses it only to learn who authored a
-// thread root, so group addressing can recognize a reply into a thread the bot
-// itself started.
+// GetPost resolves quoted context and the target of an explicit reply.
 func (c *restClient) GetPost(ctx context.Context, postID string) (Post, error) {
 	var p Post
 	err := c.do(ctx, http.MethodGet, "/posts/"+postID, nil, &p)

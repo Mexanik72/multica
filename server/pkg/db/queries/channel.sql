@@ -169,6 +169,9 @@ WITH dead AS (
       )
     RETURNING ci.id
 ),
+cleared_mattermost_threads AS (
+    DELETE FROM mattermost_issue_thread WHERE installation_id IN (SELECT id FROM dead)
+),
 cleared_dingtalk_group_presence AS (
     DELETE FROM dingtalk_group_presence WHERE installation_id IN (SELECT id FROM dead)
 ),
@@ -373,6 +376,9 @@ doomed_sessions AS (
 doomed AS (
     SELECT id FROM channel_installation
     WHERE agent_id IN (SELECT id FROM system_agents)
+),
+cleared_mattermost_threads AS (
+    DELETE FROM mattermost_issue_thread WHERE installation_id IN (SELECT id FROM doomed)
 ),
 cleared_dingtalk_group_presence AS (
     DELETE FROM dingtalk_group_presence WHERE installation_id IN (SELECT id FROM doomed)

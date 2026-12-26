@@ -1,5 +1,5 @@
 import { queryOptions, useMutation, useQueryClient } from "@tanstack/react-query";
-import type { MattermostChannelPermission } from "../types";
+import type { MattermostPolicySettings } from "../types";
 import { api } from "../api";
 
 /** Query key namespace for everything Mattermost-installation-related.
@@ -29,7 +29,7 @@ export const mattermostPolicyOptions = (wsId: string, id: string) =>
 export function useSaveMattermostPolicy(wsId: string, id: string) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (channels: MattermostChannelPermission[]) => api.setMattermostPolicy(wsId, id, channels),
+    mutationFn: (settings: MattermostPolicySettings) => api.setMattermostPolicy(wsId, id, settings),
     onSuccess: (policy) => client.setQueryData(mattermostKeys.policy(wsId, id), policy),
   });
 }

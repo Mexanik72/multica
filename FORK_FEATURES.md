@@ -4,11 +4,12 @@
 
 ## База upstream
 
-База `fork/main` — [`6c9d80946`](https://github.com/multica-ai/multica/commit/6c9d80946d78e504856bf00ad9852be219cb5058) из `upstream/main`. [168 коммитов с предыдущей синхронизации](https://github.com/multica-ai/multica/compare/c3bef7f6cad845a809efbdc22c5dd688d44eb4f8...6c9d80946d78e504856bf00ad9852be219cb5058) включают релиз `0.17.3` и последующие изменения основной ветки.
+База `fork/main` — [`cb0260f68`](https://github.com/multica-ai/multica/commit/cb0260f685941dfa5aade2f653b6179b91c0cef9) из `upstream/main`. [108 коммитов с предыдущей синхронизации](https://github.com/multica-ai/multica/compare/6c9d80946d78e504856bf00ad9852be219cb5058...cb0260f685941dfa5aade2f653b6179b91c0cef9).
 
 - Для внешних клиентов в upstream появился [встроенный MCP-сервер](apps/docs/content/docs/multica-mcp.mdx) с OAuth 2.1, выбором рабочего пространства и прав на чтение или запись. Для подключения к `/w/<workspace-slug>/mcp` отдельный контейнер не нужен. Управление доступом Hermes к отдельным инструментам по-прежнему поддерживает форк.
 - Workspace Docs включены по умолчанию. Для одновременного редактирования на self-hosted сервере нужны `COLLAB_SECRET` и профиль Compose `collab`. [Настройка](docker-compose.selfhost.yml)
 - Self-hosted сервер поддерживает список разрешённых аккаунтов и опциональное шифрование параметров агентов и MCP через AWS KMS. Выдача задач Hermes и обнаружение инструментов используют тот же механизм расшифровки. [Настройка шифрования](docs/agent-secret-encryption.md)
+- В новых рабочих пространствах [агент родительской задачи просыпается](apps/docs/content/docs/issue-wakeups.mdx#child-done), когда работа над всеми подзадачами остановилась, в том числе если результаты ждут проверки. В существующих рабочих пространствах по умолчанию сохраняется ожидание закрытия подзадач.
 - При завершении подзадач или блокирующих задач [автоматические wakeups учитывают права на запуск агента](https://github.com/multica-ai/multica/pull/13686). Если агенту нельзя передать задачу, её автор получает уведомление. [Блокировки](apps/docs/content/docs/assigning-issues.mdx) и [повторная доставка задач](https://github.com/multica-ai/multica/pull/12061) поддерживаются в upstream.
 
 ## Доработки в `fork/main`

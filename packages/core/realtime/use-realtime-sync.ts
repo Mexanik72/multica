@@ -82,7 +82,12 @@ import {
   refreshRelationsAfterIssueDeleted,
   refreshRelationsAfterIssueUpdated,
 } from "../issues/relation-refresh";
-import { issueSystemWakeupsOptions, issueWakeupsOptions } from "../issues/wakeups";
+import {
+  allWakeupFilters,
+  issueSystemWakeupsOptions,
+  issueWakeupsOptions,
+  wakeupOverviewFilters,
+} from "../issues/wakeups";
 import {
   discardCoalescedRefreshes,
   markForCoalescedRefresh,
@@ -94,12 +99,11 @@ import {
   onInboxInvalidate,
   onInboxIssueStatusChanged,
   onInboxIssueDeleted,
-  onInboxListsInvalidate,
   onInboxQuestionClosed,
   onInboxQuestionReopened,
-  onInboxSnoozedInvalidate,
   onInboxSummaryInvalidate,
   refreshInboxFromPrimary,
+  scheduleInboxRefresh,
 } from "../inbox/ws-updaters";
 import { noteInboxAutoArchive } from "../inbox/auto-archive";
 import { isWorkspaceMulticaV1Enabled, useV1LayoutOverrideStore } from "../navigation/v1-layout-override";
@@ -108,6 +112,7 @@ import {
   notificationPreferenceKeys,
 } from "../notification-preferences/queries";
 import { workspaceKeys, workspaceListOptions } from "../workspace/queries";
+import { patchAgentStatusFromEvent } from "../workspace/ws-updaters";
 import { memberLimitKeys } from "../billing/member-limit";
 import { guestLimitKeys } from "../billing/guest-limit";
 import { isWorkspaceDeletePending } from "../workspace/pending-delete";
@@ -151,6 +156,7 @@ import type {
   IssueLabelsChangedPayload,
   IssueUnreadChangedPayload,
   IssueWakeupSummaryRow,
+  SystemWakeup,
   IssueMetadataChangedPayload,
   IssuePropertiesChangedPayload,
   InboxNewPayload,
@@ -859,6 +865,7 @@ function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
       { queryKey: issueViewPrefKeys.all(wsId) },
       { queryKey: docKeys.all(wsId) },
       { queryKey: connectedAppsKeys.requests(wsId) },
+      ...allWakeupFilters(wsId),
     ]);
     // Always coalesced, first load included (#12821): these stay fresh
     // forever and do not refetch on focus, so a first response read before
@@ -1082,19 +1089,6 @@ export function useRealtimeSync(
     });
 
     const refreshMap: Record<string, () => void> = {
-      inbox: () => {
-        const wsId = getCurrentWsId();
-        // The snoozed list has its own refresh in onAny, for only the events
-        // that can change it (inboxEventChangesSnoozed).
-        if (wsId) void onInboxListsInvalidate(qc, wsId);
-        // inbox:read / inbox:archived / inbox:unarchived / batch events arrive
-        // here. They can originate from a workspace other than the active one
-        // (personal events fan out to all the user's connections), so always
-        // refresh the cross-workspace summary — its dot must clear when another
-        // workspace's items are read/archived, and light again when an unread
-        // item is restored from the archive.
-        void onInboxSummaryInvalidate(qc);
-      },
       // Agent and squad members-status queries refresh through the coalesced
       // refresh in onAny.
       member: () => {
@@ -1320,8 +1314,8 @@ export function useRealtimeSync(
       );
     };
 
-    // An issue's wakeup lists poll slowly (issues/wakeups.ts); these keep an
-    // open issue's lists current. Only mounted queries refetch.
+    // Wakeup queries do not poll (issues/wakeups.ts), so these keep an open
+    // issue's lists current. Only mounted queries refetch.
     const refreshSystemWakeups = (wsId: string, issueId: string | null | undefined) => {
       if (!issueId) return;
       debouncedRefresh(`issue-system-wakeups:${issueId}`, () => {
@@ -1333,6 +1327,13 @@ export function useRealtimeSync(
         qc.invalidateQueries({ queryKey: issueWakeupsOptions(wsId, issueId).queryKey });
       });
       refreshSystemWakeups(wsId, issueId);
+    };
+    // The workspace-wide lists and summaries take the coalesced refresh: a
+    // board or the Automation page keeps them mounted, and any issue's rules
+    // or runs can change them.
+    const refreshWakeups = (wsId: string, issueId: string | null | undefined) => {
+      markForCoalescedRefresh(qc, wsId, wakeupOverviewFilters(wsId));
+      if (issueId) refreshIssueWakeups(wsId, issueId);
     };
 
     // An issue's runs and usage. Events do not carry the ancestor chain, so a
@@ -1413,7 +1414,7 @@ export function useRealtimeSync(
     const specificEvents = new Set([
       "workspace:updated",
       "issue:updated", "issue:created", "issue:deleted", "issue_attachments:changed", "issue_labels:changed", "issue_unread:changed", "issue_metadata:changed", "issue_properties:changed", "property:created", "property:updated", "inbox:new",
-      "environment:changed",
+      "environment:changed", "wakeup:changed",
       "pull_request:linked", "pull_request:updated", "pull_request:unlinked",
       "comment:created", "comment:updated", "comment:deleted",
       "comment:resolved", "comment:unresolved",
@@ -1423,7 +1424,7 @@ export function useRealtimeSync(
       "subscriber:added", "subscriber:removed",
       "daemon:heartbeat",
       // Chat events are handled explicitly below; do not double-invalidate.
-      "chat:message", "chat:done", "chat:reply_notification", "chat:quick_actions", "chat:cancel_finalized", "chat:wakeup_changed", "chat:session_read",
+      "chat:message", "chat:done", "chat:reply_notification", "chat:project_activity", "chat:quick_actions", "chat:cancel_finalized", "chat:wakeup_changed", "chat:session_read",
       "chat:session_created", "chat:session_deleted", "chat:session_updated",
       // task:message stays out of the prefix path because it fires per
       // streamed message during a long run — invalidating the snapshot on
@@ -1490,11 +1491,21 @@ export function useRealtimeSync(
             closeUsageWindow(issueId);
             refreshIssueRuns(issueId);
             // A child or blocker run starting/ending changes its parent or
-            // blocked issue's waiting signal (child_done / blockers_done).
+            // blocked issue's waiting signal (child_done / blockers_done), and
+            // which sub-issues a parent that waits for delivery still lacks.
+            // The Automation page shows each rule's runs.
             if (wsId) {
-              debouncedRefresh(`issue-waiting-summaries:${wsId}`, () => {
-                qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
-              });
+              const filters: QueryFilters[] = [
+                { queryKey: ["issue-waiting-summaries", wsId] },
+                {
+                  queryKey: ["issue-system-wakeups", wsId],
+                  predicate: (query) =>
+                    (query.state.data as SystemWakeup[] | undefined)?.some((rule) => rule.timing === "delivered") ?? false,
+                },
+                { queryKey: ["workspace-wakeups", wsId] },
+              ];
+              if (isTerminalTaskEvent) filters.push({ queryKey: ["issue-wakeup-summaries", wsId] });
+              markForCoalescedRefresh(qc, wsId, filters);
             }
           }
           if (isTerminalTaskEvent && issueId) {
@@ -1547,8 +1558,6 @@ export function useRealtimeSync(
                 ) {
                   qc.invalidateQueries({ queryKey: detailKey });
                 }
-                qc.invalidateQueries({ queryKey: ["issue-wakeup-summaries", wsId] });
-                qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
               }
             });
             // A rule shows how the run it started ended (last_task_status).
@@ -1608,8 +1617,9 @@ export function useRealtimeSync(
       // The agent list (with the agent details under it) and the runtime
       // lists also stay mounted in every tab, and every runtime that goes
       // offline or comes back sends daemon:register to the whole workspace,
-      // so they take the same coalesced refresh. agent:* includes the
-      // agent:status sent whenever a run starts or ends.
+      // so they take the same coalesced refresh. Task-lifecycle `agent:status`
+      // events (status_only: true) only change status and updated_at, so patch
+      // cached rows in place instead of refetching the full list.
       if (
         prefix === "agent" ||
         prefix === "daemon" ||
@@ -1618,25 +1628,39 @@ export function useRealtimeSync(
       ) {
         const wsId = getCurrentWsId();
         if (wsId) {
-          // daemon:*: shared agents may carry a redacted runtime liveness
-          // projection, so the agent list refreshes even when the private
-          // runtime is absent from this member's runtime list.
-          // skill:updated / skill:deleted: agent lists and details embed
-          // skill summaries (description, restricted flag) used by the skills
-          // tab and duplication; an edit or a visibility change rewrites them.
-          const filters: QueryFilters[] = [{ queryKey: workspaceKeys.agents(wsId) }];
-          if (prefix === "daemon") filters.push({ queryKey: runtimeKeys.all(wsId) });
-          markForCoalescedRefresh(qc, wsId, filters);
+          if (
+            msg.type === "agent:status" &&
+            patchAgentStatusFromEvent(qc, wsId, msg.payload)
+          ) {
+            // Cached list and detail rows were updated in place.
+          } else {
+            // daemon:*: shared agents may carry a redacted runtime liveness
+            // projection, so the agent list refreshes even when the private
+            // runtime is absent from this member's runtime list.
+            // skill:updated / skill:deleted: agent lists and details embed
+            // skill summaries (description, restricted flag) used by the skills
+            // tab and duplication; an edit or a visibility change rewrites them.
+            const filters: QueryFilters[] = [{ queryKey: workspaceKeys.agents(wsId) }];
+            // A run only counts as active work, which an issue can be waiting
+            // for, while its runtime is online.
+            if (prefix === "daemon") {
+              filters.push({ queryKey: runtimeKeys.all(wsId) }, { queryKey: ["issue-waiting-summaries", wsId] });
+            }
+            markForCoalescedRefresh(qc, wsId, filters);
+          }
         }
       }
       if (prefix === "inbox") {
+        // inbox:read / inbox:archived / inbox:unarchived / batch events arrive
+        // here. They can originate from a workspace other than the active one
+        // (personal events fan out to all the user's connections), so this
+        // always refreshes the cross-workspace summary — its dot must clear
+        // when another workspace's items are read/archived, and light again
+        // when an unread item is restored from the archive.
         const wsId = getCurrentWsId();
-        if (wsId && inboxEventChangesSnoozed(qc, wsId, msg.type, msg.payload)) {
-          debouncedRefresh("inbox-snoozed", () => {
-            const currentWsId = getCurrentWsId();
-            if (currentWsId) void onInboxSnoozedInvalidate(qc, currentWsId);
-          });
-        }
+        scheduleInboxRefresh(qc, wsId, {
+          snoozed: !!wsId && inboxEventChangesSnoozed(qc, wsId, msg.type, msg.payload),
+        });
       }
       const refresh = refreshMap[prefix];
       if (refresh) debouncedRefresh(prefix, refresh);
@@ -1717,26 +1741,37 @@ export function useRealtimeSync(
           refreshSystemWakeups(wsId, issue.parent_issue_id);
           if (payload.parent_changed) refreshSystemWakeups(wsId, payload.prev_parent_issue_id);
         }
-        if (payload.status_changed || payload.assignee_changed) refreshSystemWakeups(wsId, issue.id);
-        // Closing an issue disables its rules without wakeup activity, so the
-        // summary refreshes when an issue it lists changes status.
+        // Closing an issue disables its rules without wakeup activity.
+        if (payload.status_changed) refreshIssueWakeups(wsId, issue.id);
+        else if (payload.assignee_changed) refreshSystemWakeups(wsId, issue.id);
+        const overviews: QueryFilters[] = [];
+        // Only open issues count, so the summary refreshes when an issue it
+        // lists changes status. A paused rule is listed again on reopen.
         const summariesKey = ["issue-wakeup-summaries", wsId];
-        if (
-          payload.status_changed &&
-          qc.getQueryData<IssueWakeupSummaryRow[]>(summariesKey)?.some((row) => row.issue_id === issue.id)
-        ) {
-          debouncedRefresh(`issue-wakeup-summaries:${wsId}`, () => {
-            qc.invalidateQueries({ queryKey: summariesKey });
-          });
+        if (payload.status_changed) {
+          overviews.push({ queryKey: ["issue-wakeup-paused", wsId] });
+          if (qc.getQueryData<IssueWakeupSummaryRow[]>(summariesKey)?.some((row) => row.issue_id === issue.id)) {
+            overviews.push({ queryKey: summariesKey });
+          }
         }
         // Status, parent, or blocker changes can flip child_done / blockers_done
         // waiting signals on related issues even when this issue itself was not
-        // listed in the waiting summary.
-        if (payload.status_changed || payload.parent_changed || payload.blockers_changed) {
-          debouncedRefresh(`issue-waiting-summaries:${wsId}`, () => {
-            qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
-          });
+        // listed in the waiting summary, which also shows the issue's title.
+        if (payload.status_changed || payload.parent_changed || payload.blockers_changed || payload.title_changed) {
+          overviews.push({ queryKey: ["issue-waiting-summaries", wsId] });
         }
+        // The Automation page names each rule's issue, and for a sub-issue
+        // rule its assignee and the sub-issues it still waits for.
+        if (
+          payload.status_changed ||
+          payload.stage_changed ||
+          payload.parent_changed ||
+          payload.assignee_changed ||
+          payload.title_changed
+        ) {
+          overviews.push({ queryKey: ["workspace-wakeups", wsId] });
+        }
+        markForCoalescedRefresh(qc, wsId, overviews);
         // Moving an issue between projects (or into/out of a project) shifts
         // project-scoped working-agent lists for both source and target
         // projects without emitting a task lifecycle event.
@@ -1782,6 +1817,11 @@ export function useRealtimeSync(
         refreshRelationsAfterIssueCreated(qc, wsId, issue);
         onIssueCreated(qc, wsId, issue);
         refreshSystemWakeups(wsId, issue.parent_issue_id);
+        // It can be a sub-issue its parent waits for, or be waiting itself.
+        markForCoalescedRefresh(qc, wsId, [
+          { queryKey: ["issue-waiting-summaries", wsId] },
+          { queryKey: ["workspace-wakeups", wsId] },
+        ]);
       }
     });
 
@@ -1794,9 +1834,11 @@ export function useRealtimeSync(
         refreshRelationsAfterIssueDeleted(qc, wsId, issue_id);
         onIssueDeleted(qc, wsId, issue_id);
         void onInboxIssueDeleted(qc, wsId, issue_id);
-        debouncedRefresh(`issue-waiting-summaries:${wsId}`, () => {
-          qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
-        });
+        // The event does not name the parent whose sub-issue rule counted it.
+        markForCoalescedRefresh(qc, wsId, [
+          ...wakeupOverviewFilters(wsId),
+          { queryKey: ["issue-system-wakeups", wsId] },
+        ]);
       }
     });
 
@@ -1815,10 +1857,10 @@ export function useRealtimeSync(
       const { workspace_id } = p as IssueUnreadChangedPayload;
       if (workspace_id) {
         void refreshIssueUnread(qc, workspace_id);
-        debouncedRefresh(`issue-wakeup-summaries:${workspace_id}`, () => {
-          qc.invalidateQueries({ queryKey: ["issue-wakeup-summaries", workspace_id] });
-          qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", workspace_id] });
-        });
+        markForCoalescedRefresh(qc, workspace_id, [
+          { queryKey: ["issue-wakeup-summaries", workspace_id] },
+          { queryKey: ["issue-waiting-summaries", workspace_id] },
+        ]);
       }
     });
 
@@ -1839,6 +1881,17 @@ export function useRealtimeSync(
       debouncedRefresh(`environment:${issueId}`, () => {
         qc.invalidateQueries({ queryKey: issueKeys.environments(wsId, issueId) });
       });
+    });
+
+    // Rules changed without wakeup activity: an edit, a schedule that moved
+    // on, an error noted or cleared. Without an issue the workspace default
+    // changed.
+    const unsubWakeupChanged = ws.on("wakeup:changed", (p) => {
+      const issueId = (p as { issue_id?: unknown } | null)?.issue_id;
+      const wsId = getCurrentWsId();
+      if (!wsId) return;
+      if (typeof issueId === "string" && issueId) refreshWakeups(wsId, issueId);
+      else markForCoalescedRefresh(qc, wsId, allWakeupFilters(wsId));
     });
 
     // A PR event names the issues whose PR list it changed: `linked_issue_ids`
@@ -2091,13 +2144,7 @@ export function useRealtimeSync(
       if (issue_id) invalidateTimeline(issue_id);
       if (entry?.action?.startsWith("wakeup_")) {
         const wsId = getCurrentWsId();
-        if (wsId) {
-          debouncedRefresh(`issue-wakeup-summaries:${wsId}`, () => {
-            qc.invalidateQueries({ queryKey: ["issue-wakeup-summaries", wsId] });
-            qc.invalidateQueries({ queryKey: ["issue-waiting-summaries", wsId] });
-          });
-          if (issue_id) refreshIssueWakeups(wsId, issue_id);
-        }
+        if (wsId) refreshWakeups(wsId, issue_id);
       }
     });
 
@@ -2211,6 +2258,9 @@ export function useRealtimeSync(
           onToast?.("You were removed from this workspace", "info");
           relocateAfterWorkspaceLoss(wsId);
         }
+      } else if (workspace_id && workspace_id === getCurrentWsId()) {
+        // Their rules were turned off with them, on any issue.
+        markForCoalescedRefresh(qc, workspace_id, allWakeupFilters(workspace_id));
       }
     });
 
@@ -2688,6 +2738,8 @@ export function useRealtimeSync(
     });
 
     const unsubChatSessionRead = ws.on("chat:session_read", (p) => {
+      const source = getCurrentWsId();
+      if (source) void qc.invalidateQueries({ queryKey: projectKeys.replies(source) });
       const payload = p as { chat_session_id: string };
       chatWsLogger.info("chat:session_read (global)", payload);
       invalidateSessionLists();
@@ -2753,6 +2805,7 @@ export function useRealtimeSync(
       unsubIssueDeleted();
       unsubIssueAttachmentsChanged();
       unsubEnvironmentChanged();
+      unsubWakeupChanged();
       for (const unsub of unsubPullRequestEvents) unsub();
       unsubIssueLabelsChanged();
       unsubIssueUnreadChanged();

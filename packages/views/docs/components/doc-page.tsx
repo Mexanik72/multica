@@ -12,6 +12,7 @@ import {
   Link as LinkIcon,
   Lock,
   MessageSquare,
+  Monitor,
   MoreHorizontal,
   FolderInput,
   Trash2,
@@ -344,6 +345,8 @@ function DocEditor({
   onDelete?: () => void;
 }) {
   const { t } = useT("docs");
+  const { t: tCommon } = useT("common");
+  const { t: tEditor } = useT("editor");
   const p = useWorkspacePaths();
   const wsId = useWorkspaceId();
   const docsTreeVisible = useV1DocsTreeVisible();
@@ -357,7 +360,8 @@ function DocEditor({
   const collab = useDocCollab(doc.id, doc.content);
   const live = collab.mode === "live" ? collab : null;
   const solo = collab.mode === "solo";
-  const { draft, status, tooLong, dirty, change, retry, reload, setAside } = useDocDraft(doc, solo);
+  const { draft, status, tooLong, dirty, change, retry, saveOnLeave, reload, setAside } =
+    useDocDraft(doc, solo);
   const liveTitle = useLiveDocTitle(doc, !!live);
   const queryClient = useQueryClient();
   const lastSynced = useRef<Doc | null>(null);
@@ -404,9 +408,18 @@ function DocEditor({
   }, []);
   useEffect(() => {
     if (!solo) return;
-    window.addEventListener("pagehide", flushSoloEditor);
-    return () => window.removeEventListener("pagehide", flushSoloEditor);
-  }, [solo, flushSoloEditor]);
+    const onClose = () => {
+      flushSoloEditor();
+      saveOnLeave();
+    };
+    // Safari closes one of several tabs without a `pagehide`.
+    window.addEventListener("beforeunload", onClose);
+    window.addEventListener("pagehide", onClose);
+    return () => {
+      window.removeEventListener("beforeunload", onClose);
+      window.removeEventListener("pagehide", onClose);
+    };
+  }, [solo, flushSoloEditor, saveOnLeave]);
   const liveSynced = !!live?.synced;
   useEffect(() => (liveSynced ? holdLiveDoc(doc.id) : undefined), [liveSynced, doc.id]);
   const [moving, setMoving] = useState(false);
@@ -586,15 +599,30 @@ function DocEditor({
     window.open(
       getShareableUrl(path),
       "_blank",
-      "noopener,noreferrer",
+      "noopener",
     );
   };
   const openInNewWindow = navigation.openDocInNewWindow
     ? () => navigation.openDocInNewWindow?.(p.docDetail(doc.id), headerTitle)
     : undefined;
+  const openInDesktop = navigation.openInDesktop
+    ? () => {
+        const basePath = p.docDetail(doc.id);
+        const query = searchParams.toString();
+        const isCurrentDoc = navigation.pathname === basePath;
+        const suffix = isCurrentDoc
+          ? `${query ? `?${query}` : ""}${navigation.hash ?? ""}`
+          : "";
+        navigation.openInDesktop?.(basePath + suffix);
+      }
+    : undefined;
   const docIssueCreate = useMemo(
-    () => ({ docId: doc.id, docTitle: headerTitle }),
-    [doc.id, headerTitle],
+    () => ({
+      docId: doc.id,
+      // The issue is shared: its backlink must not carry a private doc's title.
+      docTitle: isPrivate ? tEditor(($) => $.mention.private_doc) : headerTitle,
+    }),
+    [doc.id, headerTitle, isPrivate, tEditor],
   );
   const settledMode = live
     ? live.connected && live.synced
@@ -700,7 +728,7 @@ function DocEditor({
                 <MoreHorizontal className="size-4" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                {(showOpenInNewTab || openInNewWindow) && (
+                {(showOpenInNewTab || openInNewWindow || openInDesktop) && (
                   <>
                     {showOpenInNewTab && (
                       <DropdownMenuItem onClick={openInNewTab}>
@@ -712,6 +740,12 @@ function DocEditor({
                       <DropdownMenuItem onClick={openInNewWindow}>
                         <AppWindow />
                         {t(($) => $.actions.open_in_new_window)}
+                      </DropdownMenuItem>
+                    )}
+                    {openInDesktop && (
+                      <DropdownMenuItem onClick={openInDesktop}>
+                        <Monitor />
+                        {tCommon(($) => $.navigation.open_in_desktop)}
                       </DropdownMenuItem>
                     )}
                     <DropdownMenuSeparator />

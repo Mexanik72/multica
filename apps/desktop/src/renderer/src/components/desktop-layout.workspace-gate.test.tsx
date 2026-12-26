@@ -94,6 +94,7 @@ vi.mock("@multica/views/layout", () => ({
   CompactNavSheet: () => null,
   GlobalShortcuts: () => <div data-testid="global-shortcuts" />,
   NavigationProgress: () => <div data-testid="navigation-progress" />,
+  PreferenceSaveFailureToast: () => null,
   ShellRouteDataPrefetch: ({ children }: { children: ReactNode }) => <>{children}</>,
   SpacePanel: () => <div data-testid="space-panel" />,
   useAppShell: () => ({ hasPanel: true }),
@@ -127,6 +128,7 @@ vi.mock("@multica/views/star-prompt", () => ({
   StarPrompt: () => <div data-testid="star-prompt" />,
 }));
 vi.mock("@multica/views/whats-new", () => ({ WhatsNewDeck: () => null }));
+vi.mock("@multica/views/layout-tour", () => ({ LayoutTour: () => null }));
 vi.mock("./update-notification", () => ({
   UpdatePromptProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   UpdatePromptCornerCard: () => null,
@@ -140,6 +142,9 @@ vi.mock("./update-notification", () => ({
   }),
 }));
 vi.mock("@multica/views/billing", () => ({ WorkspaceTrialNotices: () => null }));
+vi.mock("@multica/views/projects/components/project-chat-activity", () => ({
+  ProjectActivityProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
 
 vi.mock("./tab-bar", () => ({ TabBar: () => null }));
 vi.mock("./window-overlay", () => ({ WindowOverlay: () => null }));

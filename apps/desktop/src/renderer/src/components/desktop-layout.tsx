@@ -32,6 +32,7 @@ import {
   GlobalShortcuts,
   KeptRowsRelease,
   NavigationProgress,
+  PreferenceSaveFailureToast,
   ShellRouteDataPrefetch,
   SpacePanel,
   V1CompactNavSheet,
@@ -46,6 +47,8 @@ import { canUseFloatingChatSurface } from "@multica/views/chat/floating-chat-vis
 import { StarPrompt } from "@multica/views/star-prompt";
 import { WorkspaceTrialNotices } from "@multica/views/billing";
 import { WhatsNewDeck } from "@multica/views/whats-new";
+import { LayoutTour } from "@multica/views/layout-tour";
+import { ProjectActivityProvider } from "@multica/views/projects/components/project-chat-activity";
 import { WorkspaceSlugProvider, paths, useCurrentWorkspace } from "@multica/core/paths";
 import { workspaceListOptions } from "@multica/core/workspace";
 import {
@@ -61,6 +64,7 @@ import {
   routeContentLinkPath,
 } from "@/platform/navigation";
 import { useRenderedRouteStore } from "@/stores/rendered-route-store";
+import { openIssueTab } from "@/stores/issue-tabs";
 import { useTabStore } from "@/stores/tab-store";
 import type { AppMenuCommand } from "../../../shared/app-menu";
 import type { DaemonStatus } from "../../../shared/daemon-types";
@@ -427,15 +431,9 @@ function DesktopAppMenuBridge({
           p.chat(),
         );
       switch (command) {
-        case "new-tab": {
-          const activeSlug = useTabStore.getState().activeWorkspaceSlug;
-          if (!activeSlug) return;
-          const tabId = useTabStore
-            .getState()
-            .addTab(paths.workspace(activeSlug).issues(), "");
-          if (tabId) useTabStore.getState().setActiveTab(tabId);
+        case "new-tab":
+          openIssueTab();
           return;
-        }
         case "reopen-closed-tab":
           useTabStore.getState().reopenClosedTab();
           return;
@@ -470,14 +468,7 @@ function DesktopAppMenuBridge({
           return;
         case "toggle-chat":
           if (isV1) {
-            if (!isGuest) {
-              const activeId = useChatStore.getState().activeSessionId;
-              nav.push(
-                activeId
-                  ? `${p.chat()}?session=${encodeURIComponent(activeId)}`
-                  : `${p.chat()}?new=1`,
-              );
-            }
+            if (!isGuest) nav.push(p.chat());
             return;
           }
           if (canUseFloatingChat()) {
@@ -680,6 +671,7 @@ export function DesktopShell() {
           window-level overlay (new-workspace flow) triggered by
           IndexRedirect, not a route. */}
       <WorkspaceSlugProvider slug={slug}>
+        <ProjectActivityProvider>
         <DesktopInboxBridge />
         <div className="flex h-screen">
           {/* The wrapper alone paints the frame: a second fill under it would
@@ -708,6 +700,7 @@ export function DesktopShell() {
               >
                 <ShellRouteDataPrefetch>
                   {slug && <GlobalShortcuts />}
+                  {slug && <PreferenceSaveFailureToast />}
                   {slug && (
                     <DesktopAppMenuBridge
                       slug={slug}
@@ -780,6 +773,7 @@ export function DesktopShell() {
                           {slug && <UpdatePromptCornerCard />}
                           {slug && <StarPrompt />}
                           {slug && <WhatsNewDeck />}
+                          {slug && <LayoutTour />}
                         </MainCanvas>
                         {slug && !isV1Shell && <AppBottomBar />}
                       </div>
@@ -797,6 +791,7 @@ export function DesktopShell() {
           onOpenChange={setDaemonLogsOpen}
         />
         <WindowOverlay />
+        </ProjectActivityProvider>
       </WorkspaceSlugProvider>
     </DesktopNavigationProvider>
   );

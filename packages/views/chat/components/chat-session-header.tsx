@@ -1,7 +1,7 @@
 "use client";
 
 import { use, useEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, ArchiveRestore, ChevronDown, MoreHorizontal, Pencil, Settings2, Trash2 } from "@multica/ui/icons";
+import { Archive, ArchiveRestore, ChevronDown, Monitor, MoreHorizontal, Pencil, Settings2, Trash2 } from "@multica/ui/icons";
 import { SidebarToggleIcon } from "@multica/ui/components/ui/sidebar";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -39,6 +39,7 @@ import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { ActionShortcutKeycaps } from "../../common/shortcut-keycaps";
+import { useSaveOnLeave } from "../../common/use-save-on-leave";
 import { ChatPreviewDockContext } from "../../editor/preview-dock";
 import { useRightSidebarShortcut } from "../../layout/animated-right-sidebar";
 import { ChatAutomationButton } from "./chat-automation-button";
@@ -72,7 +73,7 @@ export function ChatSessionHeader({
   const { t } = useT("chat");
   const { t: tCommon } = useT("common");
   const wsPaths = useWorkspacePaths();
-  const { push } = useNavigation();
+  const { push, openInDesktop } = useNavigation();
   const updateSession = useUpdateChatSession();
   const deleteSession = useDeleteChatSession();
   const setArchived = useSetChatSessionArchived();
@@ -92,6 +93,7 @@ export function ChatSessionHeader({
   // that intent so the final composed value is committed, not the draft.
   const commitAfterCompositionRef = useRef(false);
   const blurCommitTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useSaveOnLeave(() => inputRef.current?.blur());
 
   const title = session.title?.trim() || t(($) => $.window.untitled);
 
@@ -178,6 +180,14 @@ export function ChatSessionHeader({
           entry={{ kind: "agent", agent }}
           iconClassName="h-4 w-4"
         />
+      )}
+      {openInDesktop && (
+        <DropdownMenuItem
+          onClick={() => openInDesktop(wsPaths.chatSession(session.id))}
+        >
+          <Monitor className="h-4 w-4" />
+          {tCommon(($) => $.navigation.open_in_desktop)}
+        </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />
       {isArchived ? (

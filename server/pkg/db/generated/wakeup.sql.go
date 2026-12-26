@@ -1156,12 +1156,11 @@ const listIssuesWithActiveWork = `-- name: ListIssuesWithActiveWork :many
 SELECT t.issue_id
 FROM agent_task_queue t
 WHERE t.issue_id = ANY($1::uuid[])
+  AND t.status IN ('queued', 'deferred', 'dispatched', 'running', 'waiting_local_directory')
   AND (
       t.status IN ('running', 'waiting_local_directory')
-      OR (t.status IN ('queued', 'dispatched', 'deferred') AND (
-          t.runtime_id IS NULL
-          OR EXISTS (SELECT 1 FROM agent_runtime rt WHERE rt.id = t.runtime_id AND rt.status = 'online')
-      ))
+      OR t.runtime_id IS NULL
+      OR EXISTS (SELECT 1 FROM agent_runtime rt WHERE rt.id = t.runtime_id AND rt.status = 'online')
   )
 UNION
 SELECT w.issue_id
@@ -1187,6 +1186,8 @@ type ListIssuesWithActiveWorkParams struct {
 // count only with an online or no runtime) or an active continuation wakeup.
 // The runtime check is an EXISTS because joining agent_runtime makes the
 // statement about ten times slower to plan (MUL-11906).
+// The unfinished statuses are one condition of their own so that a single scan
+// of idx_agent_task_queue_issue_unfinished finds the tasks (MUL-12175).
 func (q *Queries) ListIssuesWithActiveWork(ctx context.Context, arg ListIssuesWithActiveWorkParams) ([]pgtype.UUID, error) {
 	rows, err := q.db.Query(ctx, listIssuesWithActiveWork, arg.IssueIds, arg.WorkspaceID)
 	if err != nil {
@@ -1963,7 +1964,7 @@ func (q *Queries) LockIssueWakeup(ctx context.Context, id pgtype.UUID) (IssueWak
 }
 
 const lockWakeupIssue = `-- name: LockWakeupIssue :one
-SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, stage, properties, revision, last_activity_at, triage_state, duplicate_of_issue_id, requester_user_id, description_revision FROM issue WHERE id= $1 FOR NO KEY UPDATE
+SELECT id, workspace_id, title, description, status, priority, assignee_type, assignee_id, creator_type, creator_id, parent_issue_id, acceptance_criteria, context_refs, position, due_date, created_at, updated_at, number, project_id, origin_type, origin_id, first_executed_at, start_date, metadata, stage, properties, revision, last_activity_at, triage_state, duplicate_of_issue_id, requester_user_id, description_revision, status_changed_at FROM issue WHERE id= $1 FOR NO KEY UPDATE
 `
 
 func (q *Queries) LockWakeupIssue(ctx context.Context, id pgtype.UUID) (Issue, error) {
@@ -2002,6 +2003,7 @@ func (q *Queries) LockWakeupIssue(ctx context.Context, id pgtype.UUID) (Issue, e
 		&i.DuplicateOfIssueID,
 		&i.RequesterUserID,
 		&i.DescriptionRevision,
+		&i.StatusChangedAt,
 	)
 	return i, err
 }

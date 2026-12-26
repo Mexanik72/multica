@@ -187,10 +187,9 @@ func TestInboundFromPostedTopLevelHasNoReplyContext(t *testing.T) {
 
 func TestInboundFromPostedAddressing(t *testing.T) {
 	tests := []struct {
-		name              string
-		message           string
-		rootAuthoredByBot bool
-		want              bool
+		name    string
+		message string
+		want    bool
 	}{
 		{name: "explicit mention", message: "@multica hello", want: true},
 		{name: "mention mid-sentence", message: "hey @multica look", want: true},
@@ -202,12 +201,11 @@ func TestInboundFromPostedAddressing(t *testing.T) {
 		{name: "hyphenated username", message: "@multica-staging hi", want: false},
 		// An email address is not a mention.
 		{name: "email address", message: "write to me@multica.com", want: false},
-		{name: "reply in a bot-rooted thread", message: "and one more thing", rootAuthoredByBot: true, want: true},
+		{name: "mention at end", message: "and one more thing, @multica?", want: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			p := defaultParams()
-			p.rootAuthoredByBot = tc.rootAuthoredByBot
 			msg, ok := inboundFromPosted(textPost(tc.message), channelData(), p)
 			if !ok {
 				t.Fatal("message suppressed")

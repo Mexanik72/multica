@@ -33,14 +33,10 @@ type mattermostRawEvent struct {
 }
 
 // inboundParams is everything inboundFromPosted needs beyond the event itself.
-// rootAuthoredByBot is resolved by the caller (it may cost a REST call), so
-// this function stays pure and unit-testable without a network.
 type inboundParams struct {
-	appID             string
-	botUserID         string
-	botUsername       string
-	rootAuthoredByBot bool
-	botRoot           string
+	appID       string
+	botUserID   string
+	botUsername string
 }
 
 // inboundFromPosted normalizes one Mattermost "posted" event. ok=false means
@@ -48,9 +44,8 @@ type inboundParams struct {
 // webhooks' posts (loop guard), system messages, and posts from channels whose
 // type the adapter does not ingest.
 //
-// Group addressing policy: a channel or group-DM message is addressed to the
-// bot when it carries an explicit @botusername, or when it is a reply inside a
-// thread the bot itself rooted. Direct messages are always addressed.
+// Every group message needs its own mention. Match the original post before
+// adding any quoted thread content, which can itself contain a mention.
 func inboundFromPosted(post Post, data postedData, p inboundParams) (channel.InboundMessage, bool) {
 	if post.UserID == "" || post.UserID == p.botUserID {
 		return channel.InboundMessage{}, false
@@ -69,8 +64,7 @@ func inboundFromPosted(post Post, data postedData, p inboundParams) (channel.Inb
 	}
 
 	msgType := classifyPost(post)
-	mentioned := mentionsBot(post.Message, p.botUsername)
-	addressed := chatType == channel.ChatTypeP2P || mentioned || p.rootAuthoredByBot
+	addressed := chatType == channel.ChatTypeP2P || mentionsBot(post.Message, p.botUsername)
 
 	cleaned := strings.TrimSpace(stripBotMentions(post.Message, p.botUsername))
 	commandText := cleaned
@@ -88,7 +82,6 @@ func inboundFromPosted(post Post, data postedData, p inboundParams) (channel.Inb
 		TeamID:     data.TeamID,
 		FileIDs:    post.FileIDs,
 		Command:    strings.HasPrefix(commandText, "/"),
-		BotRoot:    p.botRoot,
 	})
 
 	var reply *channel.ReplyCtx

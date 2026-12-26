@@ -793,6 +793,7 @@ describe("Mattermost channel policy", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Channel permissions/ }));
     const mode = await screen.findByRole("combobox", { name: "Conversation · Engineering" });
     expect(mode).toHaveTextContent("Off");
+    expect(screen.getByText(/mention @helper in every message/i)).toBeVisible();
     expect(screen.getByText(/internal issue comments/i)).toBeVisible();
     const user = userEvent.setup();
     await user.click(mode);

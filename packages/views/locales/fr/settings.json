@@ -1670,7 +1670,7 @@
       "everyone": "Tout le monde",
       "direct_messages": "Messages directs",
       "direct_help": "Nécessite un compte Multica lié.",
-      "discussion_help": "Activez les réponses dans les fils pour choisir « Tout le monde ». Chaque membre du canal pourra lancer l’agent avec ses outils en répondant à une publication du bot ou en le mentionnant. Les réponses peuvent révéler des commentaires internes.",
+      "discussion_help": "Mentionnez @{{bot}} dans chaque message du canal, même dans les fils ouverts par le bot. Activez les réponses dans les fils pour choisir « Tout le monde ». Chaque membre pourra alors lancer l’agent avec ses outils sans lier de compte. Les réponses peuvent révéler des commentaires internes.",
       "add": "Ajouter un canal",
       "remove": "Retirer {{channel}}",
       "legacy": "Autorisations non configurées. Les conversations sont désactivées.",

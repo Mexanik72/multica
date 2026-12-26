@@ -48,7 +48,7 @@ Open **Settings → Channels → Mattermost → Channel permissions** next to th
 
 Conversations start **Off** in every channel and in direct messages, including after an upgrade. Even a linked account cannot start a run or use commands there. New bots have an empty channel list. The two send permissions are independent of conversation access. They still apply to issue posts, replies and command confirmations. The shared notification bot is unaffected.
 
-Choose **Conversation** for each channel. **Linked only** requires a linked workspace member with permission to run the agent. **Everyone** requires thread replies and lets any member send text by replying in a thread the bot started or by `@`-mentioning the bot anywhere in the channel. The connected agent decides whether to reply. Even a silent decision uses a run.
+Choose **Conversation** for each channel. **Linked only** requires a linked workspace member with permission to run the agent. **Everyone** requires thread replies and lets any member send text by `@`-mentioning the bot anywhere in the channel. The connected agent decides whether to reply. Even a silent decision uses a run.
 
 <Callout type="warning">
 Enable **Everyone** only in trusted channels. Anyone there can prompt the agent to use its normal tools, including writes and commands. The owner or admin enabling access must be allowed to run the agent. When an issue run starts a post with `post_to_channel` in this mode, the agent receives the source issue and internal comments on follow-ups. Its answer can reveal them to the channel. Other threads and standalone mentions do not inherit an issue.
@@ -94,7 +94,7 @@ Open a direct message with the bot and send text. No `@`-mention is required.
 
 Add the bot to a channel, then `@`-mention it. Accepted messages continue the Multica conversation for that thread; unaddressed channel chatter is not collected.
 
-A mention-free reply also reaches the bot when the thread's root post was written by the bot itself — so a conversation the bot started can continue without repeating its name. In a thread rooted by a person, mention the bot each time.
+Mention the bot in every channel message, including commands and replies in threads it started. The mention can appear anywhere in your message. A previous mention, a reply alone or a broadcast such as `@channel` does not start a run.
 
 Each thread has its own conversation. Discussions open to everyone are kept separate from linked chats and their `/new` and `/clear` commands.
 
@@ -175,7 +175,7 @@ down is a complete cleanup.
 
 - **Bot cannot be verified**: first check the server URL and the API server's network or proxy. Generate a new token only when Mattermost itself rejects the current one — the error message distinguishes the two cases.
 - **"This token belongs to a user account"**: you pasted a personal access token. Create a bot account and use its token.
-- **No reply in a channel** Check the channel's conversation mode and send permissions, or enable direct messages for DMs. The agent may choose silence in a trusted channel.
+- **No reply in a channel** Check the bot’s membership, conversation mode and send permissions. Mention the bot in the current message. In a trusted channel the agent may decide to stay silent.
 - **`@channel` does not trigger the bot**: this is deliberate. The bot answers only its own name, so a broadcast mention does not page every bot in the channel.
 - **Binding link expired**: send the bot another direct message and use the newest link.
 - **Bot does not run**: check whether the agent is archived and whether its [runtime](/daemon-runtimes) is online.

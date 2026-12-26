@@ -18,7 +18,7 @@ WeCom est actuellement indisponible sur Multica Cloud. En auto-hébergement, WeC
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Installation | Générez un QR code dans Multica et autorisez-le en le scannant avec Feishu | Créez une application dans Slack, puis collez deux jetons dans Multica | Créez une application interne et un robot en mode Stream, puis collez son AppKey et son AppSecret dans Multica | Créez un bot intelligent avec la connexion longue activée dans la console d'administration WeCom, puis collez son ID de bot et son secret dans Multica | Créez un bot avec @BotFather, puis collez son jeton dans Multica | Créez un compte de bot dans la console système Mattermost, puis collez l’URL du serveur et son jeton d’accès dans Multica | Scannez un QR code avec votre propre compte WeChat |
 | Messages directs à l'agent | Pris en charge | Pris en charge | Pris en charge | Pris en charge | Pris en charge | Désactivés par défaut | Uniquement le compte qui a scanné le QR code |
-| Groupes ou canaux | Déclenché en @mentionnant le bot | Déclenché en @mentionnant le bot | Déclenché en @mentionnant le bot | Déclenché en @mentionnant le bot | Déclenché en @mentionnant le bot ou en lui répondant | Déclenché en @mentionnant le bot ou en répondant dans un fil lancé par le bot | Non pris en charge |
+| Groupes ou canaux | Déclenché en @mentionnant le bot | Déclenché en @mentionnant le bot | Déclenché en @mentionnant le bot | Déclenché en @mentionnant le bot | Déclenché en @mentionnant le bot ou en lui répondant | @mention explicite dans chaque message | Non pris en charge |
 | Créer des tâches | Commande de message `/issue` ; crée la tâche à partir de votre saisie telle quelle | Commande slash `/issue` ; l'agent rédige la description avant de créer la tâche | Commande de message `/issue` ; crée la tâche à partir de votre saisie telle quelle | Commande de message `/issue` ; crée la tâche à partir de votre saisie telle quelle | Commande de message `/issue` ; crée la tâche à partir de votre saisie telle quelle | Commande de message `/issue` ; crée la tâche à partir de votre saisie telle quelle | Commande de message `/issue` ; crée la tâche à partir de votre saisie telle quelle |
 | Afficher les commandes | `/help` | `@Multica /help` | `/help` | `/help` | `/help` | `/help` | `/help` |
 | Démarrer une nouvelle discussion | `/new [message]` | Message direct : `/new [message]` ; canal/fil : `@Multica /new [message]` | `/new [message]` | `/new [message]` | `/new [message]` | `/new [message]` | `/new [message]` |
@@ -54,7 +54,7 @@ Guides pas à pas :
 4. Le message rejoint une session de [discussion avec l'agent](/chat), et une exécution est créée.
 5. La réponse de l'agent est renvoyée dans le message direct ou le fil d'origine.
 
-Les messages de canal qui ne s'adressent pas au bot ne déclenchent jamais l'agent et ne deviennent jamais un tour à eux seuls. Telegram accepte aussi les réponses au bot ; Mattermost accepte les réponses dans les fils lancés par le bot. Feishu/Lark et Telegram joignent toutefois les messages récents du groupe, en lecture seule, devant le tour lorsque quelqu'un s'adresse au bot ; la page de chaque plateforme donne le détail.
+Les messages de canal qui ne s'adressent pas au bot ne déclenchent jamais l'agent et ne deviennent jamais un tour à eux seuls. Telegram accepte aussi les réponses au bot. Mattermost exige une mention explicite même dans les fils lancés par le bot. Feishu/Lark et Telegram joignent toutefois les messages récents du groupe, en lecture seule, devant le tour lorsque quelqu'un s'adresse au bot ; la page de chaque plateforme donne le détail.
 
 `/issue` est une commande, pas un tour de discussion : Multica crée la tâche à partir du message, l'assigne à l'agent lié au bot et publie le résultat dans la conversation d'origine. La commande elle-même n'apparaît pas dans les discussions Multica. La commande slash native de Slack passe par un flux asynchrone distinct de création de tâche.
 
@@ -80,7 +80,7 @@ Sur Slack, `/new` et `/clear` sont des commandes slash natives dans un message d
 - Mattermost conserve une session par message direct et une session distincte pour chaque fil de canal ou de groupe.
 - WeChat conserve une session pour le bot connecté et le compte qui a scanné son QR code.
 
-Dans un canal, chaque relance nécessite une nouvelle @mention, sauf pour les réponses au bot sur Telegram et les fils lancés par le bot sur Mattermost. En dehors du contexte récent décrit plus haut, l'agent ne lit jamais automatiquement l'historique du canal.
+Dans un canal, chaque relance nécessite une nouvelle @mention, sauf pour les réponses au bot sur Telegram. En dehors du contexte récent décrit plus haut, l'agent ne lit jamais automatiquement l'historique du canal.
 
 ## Association de compte
 

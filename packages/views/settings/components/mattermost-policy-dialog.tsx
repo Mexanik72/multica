@@ -229,8 +229,10 @@ function PolicyEditor({
           </div>
         </div>
       </div>
-      <p className="text-caption text-muted-foreground">
-        {t(($) => $.mattermost.policy.discussion_help)}
+      <p className="text-caption text-muted-foreground wrap-anywhere">
+        {t(($) => $.mattermost.policy.discussion_help, {
+          bot: installation.bot_username,
+        })}
       </p>
       <div className="flex items-center justify-between gap-3">
         <div>

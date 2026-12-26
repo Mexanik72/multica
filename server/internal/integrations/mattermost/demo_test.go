@@ -248,7 +248,7 @@ func TestDemoConversation(t *testing.T) {
 	post(env.ChannelID, fmt.Sprintf("@%s /issue Login redirect drops the ?next= param", env.BotUsername),
 		"", &issueCreated, "")
 
-	// A thread the bot rooted, continued WITHOUT a mention.
+	// A follow-up in a thread the bot started.
 	root, err := rest.createPost(context.Background(), Post{
 		ChannelID: env.ChannelID,
 		Message: "I opened a thread for the mobile question so we can keep it " +
@@ -257,7 +257,7 @@ func TestDemoConversation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed bot-rooted thread: %v", err)
 	}
-	post(env.ChannelID, "and can you also check the mobile path?", root.ID, nil, agentAnswer("mobile"))
+	post(env.ChannelID, fmt.Sprintf("Can you also check the mobile path, @%s?", env.BotUsername), root.ID, nil, agentAnswer("mobile"))
 
 	// Chunking is deliberately NOT demonstrated here. It needs ~4000 characters
 	// to trigger, which swamps the screenshot with filler and shows a reader

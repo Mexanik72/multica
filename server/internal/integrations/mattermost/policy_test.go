@@ -69,19 +69,19 @@ func TestDiscussionOnlyForAddressedHumanChannelText(t *testing.T) {
 	config := []byte(fmt.Sprintf(`{"app_id":"a","channel_policy":[{"channel_id":"c","allow_thread_replies":true,"dialog":"everyone","discussion_owner":%q}]}`, owner))
 	inst := engine.ResolvedInstallation{Platform: db.ChannelInstallation{Config: config}}
 	for _, tc := range []struct {
-		text, kind, id  string
-		rootByBot, want bool
+		text, kind, id, root string
+		want                 bool
 	}{
-		{"@helper status?", "O", "c", false, true},
-		{"status?", "P", "c", true, true},
-		{"status?", "P", "c", false, false},
-		{"@helper status?", "D", "c", false, false},
-		{"@helper status?", "O", "other", false, false},
-		{"@helper /new test", "O", "c", false, false},
-		{"@helper /clear", "O", "c", false, false},
-		{"@helper /issue title", "O", "c", false, false},
+		{"@helper status?", "O", "c", "", true},
+		{"status, @helper?", "P", "c", "root", true},
+		{"status?", "P", "c", "root", false},
+		{"@helper status?", "D", "c", "", false},
+		{"@helper status?", "O", "other", "", false},
+		{"@helper /new test", "O", "c", "", false},
+		{"@helper /clear", "O", "c", "", false},
+		{"@helper /issue title", "O", "c", "", false},
 	} {
-		msg, ok := inboundFromPosted(Post{ID: "p", ChannelID: tc.id, UserID: "human", Message: tc.text}, postedData{ChannelType: tc.kind}, inboundParams{appID: "a", botUsername: "helper", rootAuthoredByBot: tc.rootByBot})
+		msg, ok := inboundFromPosted(Post{ID: "p", ChannelID: tc.id, RootID: tc.root, UserID: "human", Message: tc.text}, postedData{ChannelType: tc.kind}, inboundParams{appID: "a", botUsername: "helper"})
 		if !ok || discussionFor(inst, msg).Valid != tc.want {
 			t.Errorf("%+v: discussion eligibility mismatch", tc)
 		}

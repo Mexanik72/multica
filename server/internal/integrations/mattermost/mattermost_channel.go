@@ -33,10 +33,6 @@ type mattermostChannel struct {
 	handler      channel.InboundHandler
 	logger       *slog.Logger
 	acceptsMedia bool
-
-	// rootAuthors caches "did the bot author this thread root", so a busy
-	// channel costs at most one REST call per thread rather than one per reply.
-	rootAuthors *rootAuthorCache
 }
 
 const (
@@ -57,9 +53,7 @@ const (
 	wsReadTimeout = 90 * time.Second
 	// wsWriteTimeout bounds a single frame write.
 	wsWriteTimeout = 10 * time.Second
-	// rootLookupTimeout bounds the thread-root authorship check. It runs
-	// inline on the receive loop, so it must be short: a slow answer costs
-	// message latency, and the fallback ("not addressed") is the safe verdict.
+	// Quote enrichment runs inline on the socket receive loop.
 	rootLookupTimeout = 3 * time.Second
 )
 
@@ -245,21 +239,10 @@ func (c *mattermostChannel) dispatchPosted(ctx context.Context, frame wsFrame) e
 	if !ok {
 		return nil
 	}
-	// Resolved before normalization because it decides "addressed", and it may
-	// cost a REST call. Skipped entirely for DMs and for posts that already
-	// mention the bot.
-	var rootByBot bool
-	var botRoot string
-	if post.RootID != "" && post.UserID != c.botUserID && data.ChannelType != "D" && !mentionsBot(post.Message, c.botUsername) {
-		rootByBot, botRoot = c.rootAuthoredByBot(ctx, post.ChannelID, post.RootID)
-	}
-
 	msg, ok := inboundFromPosted(post, data, inboundParams{
-		appID:             c.appID,
-		botUserID:         c.botUserID,
-		botUsername:       c.botUsername,
-		rootAuthoredByBot: rootByBot,
-		botRoot:           botRoot,
+		appID:       c.appID,
+		botUserID:   c.botUserID,
+		botUsername: c.botUsername,
 	})
 	if !ok {
 		return nil
@@ -270,13 +253,12 @@ func (c *mattermostChannel) dispatchPosted(ctx context.Context, frame wsFrame) e
 		}
 		return nil
 	}
-	// A bare mention in a thread uses the root post as its input. For a
-	// written request, quote only roots authored by someone else because the
-	// bot's own replies are already part of the conversation.
+	// Only fetch the root for a mention. A post published from an issue is
+	// absent from chat history, so retain it as context for discussions.
 	emptyInput := msg.Text == "" && msg.CommandText == ""
 	hasFiles := len(post.FileIDs) > 0
 	group := msg.Source.ChatType == channel.ChatTypeGroup
-	if (group || c.acceptsMedia) && post.RootID != "" && mentionsBot(post.Message, c.botUsername) {
+	if post.RootID != "" && msg.AddressedToBot && (group || (c.acceptsMedia && mentionsBot(post.Message, c.botUsername))) {
 		if quoted, sender, ok := c.lookupQuoted(ctx, post.RootID); ok && quoted.ChannelID == post.ChannelID {
 			if group && (emptyInput || quoted.UserID != c.botUserID) {
 				msg.Text = enrichWithQuotedPost(msg.Text, quoted, sender)
@@ -350,27 +332,6 @@ func replyRoot(threadID, postID string) string {
 	return postID
 }
 
-// A post sent by an issue run isn't in the chat history. Carry its text
-// on the first reply without retaining message bodies in the author cache.
-func (c *mattermostChannel) rootAuthoredByBot(ctx context.Context, channelID, rootID string) (bool, string) {
-	if cached, ok := c.rootAuthors.get(rootID); ok {
-		return cached, ""
-	}
-	lookupCtx, cancel := context.WithTimeout(ctx, rootLookupTimeout)
-	defer cancel()
-	root, err := c.rest.GetPost(lookupCtx, rootID)
-	if err != nil {
-		c.logger.DebugContext(ctx, "mattermost: thread root lookup failed", "error", err, "root_id", rootID)
-		return false, ""
-	}
-	authored := root.UserID == c.botUserID && root.ChannelID == channelID && root.DeleteAt == 0
-	c.rootAuthors.put(rootID, authored)
-	if authored {
-		return true, root.Message
-	}
-	return false, ""
-}
-
 // lookupQuoted fetches the post a group member replied to, for quote
 // enrichment. Failures are silent: the instruction still reaches the agent,
 // just without the quoted context.
@@ -405,49 +366,6 @@ func (c *mattermostChannel) restUser(ctx context.Context, userID string) (string
 		return u.Nickname, nil
 	}
 	return u.Username, nil
-}
-
-// rootAuthorCache is a small bounded map of thread root -> "authored by this
-// bot". Thread roots are immutable, so an entry never goes stale; the bound
-// exists only to keep a long-lived connection in a busy server from growing
-// without limit. On overflow the whole map is dropped rather than evicted
-// one-by-one: the cost of a miss is one REST call, so LRU bookkeeping would
-// buy accuracy nobody can measure.
-type rootAuthorCache struct {
-	mu      sync.Mutex
-	entries map[string]bool
-	limit   int
-}
-
-const defaultRootAuthorCacheLimit = 2048
-
-func newRootAuthorCache(limit int) *rootAuthorCache {
-	if limit <= 0 {
-		limit = defaultRootAuthorCacheLimit
-	}
-	return &rootAuthorCache{entries: make(map[string]bool), limit: limit}
-}
-
-func (c *rootAuthorCache) get(key string) (bool, bool) {
-	if c == nil {
-		return false, false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	v, ok := c.entries[key]
-	return v, ok
-}
-
-func (c *rootAuthorCache) put(key string, value bool) {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if len(c.entries) >= c.limit {
-		c.entries = make(map[string]bool, c.limit)
-	}
-	c.entries[key] = value
 }
 
 // ChannelDeps are the shared dependencies the Mattermost Factory closes over.
@@ -507,7 +425,6 @@ func newMattermostFactory(deps ChannelDeps) channel.Factory {
 			handler:      cfg.Handler,
 			logger:       logger,
 			acceptsMedia: deps.AcceptsMedia,
-			rootAuthors:  newRootAuthorCache(defaultRootAuthorCacheLimit),
 		}, nil
 	}
 }
